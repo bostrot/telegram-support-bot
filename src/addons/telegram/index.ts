@@ -8,6 +8,7 @@ import cache from '../../cache';
 import { registerCommonHandlers } from '../../handlers';
 import * as log from '../../logger'
 import { staffMenu, userMenu } from '../../commandmenu';
+import { checkStaffChat } from './staffchat';
 
 type BotContext = GrammyContext & SessionFlavor<SessionData>;
 
@@ -212,6 +213,14 @@ class TelegramAddon implements Addon {
     }
   }
 
+  /**
+   * Logs a clear error at startup when the bot cannot reach the Telegram staff chat.
+   */
+  async checkStaffChat(): Promise<boolean> {
+    if (cache.config.staffchat_type !== Messenger.TELEGRAM) return false;
+    return checkStaffChat((chatId) => this.bot.api.getChat(chatId), cache.config.staffchat_id);
+  }
+
   // --- Start and Configure the Bot ---
   start(): void {
     log.info('Starting Telegram Addon...');
@@ -235,6 +244,7 @@ class TelegramAddon implements Addon {
     const keys = inline.initInline(this);
     registerCommonHandlers(this, keys);
     this.registerCommands();
+    this.checkStaffChat();
 
     // Start the Bot.
     this.bot.start();
