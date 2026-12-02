@@ -8,7 +8,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-25 · Operator experience · Startup warnings for sample `staffchat_id`/`owner_id` placeholders and unusable `spam_time`/`spam_cant_msg` values (fallback to 300000/5); a missing `spam_cant_msg` no longer silently drops a user's follow-up messages · https://github.com/bostrot/telegram-support-bot/pull/227
 - 2026-11-26 · End-user experience · Optional `autoreply_ignore_case` lets keyword auto-replies match regardless of upper/lower case (`install` also answers "Install?") · https://github.com/bostrot/telegram-support-bot/pull/228
 - 2026-11-27 · End-user experience · Voice notes, audio files and round video messages from users reach the staff chat (and staff can answer with them) instead of being dropped without any reply · https://github.com/bostrot/telegram-support-bot/pull/229
-- 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · PR_LINK
+- 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
 
 ## Lessons from reviews
 
