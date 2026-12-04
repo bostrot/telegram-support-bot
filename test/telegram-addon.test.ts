@@ -9,6 +9,7 @@ const mockApi = {
   sendAudio: jest.fn().mockResolvedValue({ message_id: 11 }),
   sendVideoNote: jest.fn().mockResolvedValue({ message_id: 12 }),
   setMyCommands: jest.fn().mockResolvedValue(true),
+  getChat: jest.fn().mockResolvedValue({ id: -100123, type: 'supergroup' }),
   config: { use: jest.fn() },
 };
 
@@ -152,5 +153,17 @@ describe('TelegramAddon', () => {
     cache.config.register_commands = true;
     mockApi.setMyCommands.mockRejectedValueOnce(new Error('chat not found'));
     await expect(addon.registerCommands()).resolves.toBeUndefined();
+  });
+
+  it('looks up the Telegram staff chat on startup', async () => {
+    await expect(addon.checkStaffChat()).resolves.toBe(true);
+    expect(mockApi.getChat).toHaveBeenCalledWith('-100123');
+  });
+
+  it('skips the staff chat lookup when the staff chat is not on Telegram', async () => {
+    (cache.config as any).staffchat_type = 'signal';
+    await expect(addon.checkStaffChat()).resolves.toBe(false);
+    (cache.config as any).staffchat_type = 'telegram';
+    expect(mockApi.getChat).not.toHaveBeenCalled();
   });
 });
