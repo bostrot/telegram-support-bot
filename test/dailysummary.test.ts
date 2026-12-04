@@ -1,9 +1,24 @@
 // Tests for daily summary scheduling: an invalid daily_summary_time used to give
 // NaN timer delays, so the summary was sent to the staff chat in a tight loop.
 const mockLogError = jest.fn();
-jest.mock('../src/logger', () => ({ error: mockLogError, info: jest.fn() }));
+const mockLogInfo = jest.fn();
+jest.mock('../src/logger', () => ({ error: mockLogError, info: mockLogInfo }));
 
-import { msUntilNext, parseSummaryTime, scheduleDailySummary } from '../src/dailysummary';
+import {
+  isSummaryDisabled, msUntilNext, parseSummaryTime, scheduleDailySummary,
+} from '../src/dailysummary';
+
+describe('isSummaryDisabled', () => {
+  it.each([['off'], ['OFF'], [' Off '], ['false'], [false], ['disabled'], ['none']])(
+    'treats %p as off', (value) => {
+      expect(isSummaryDisabled(value)).toBe(true);
+    });
+
+  it.each([['09:00'], [''], [undefined], [null], [0], [true], ['9am']])(
+    'does not treat %p as off', (value) => {
+      expect(isSummaryDisabled(value)).toBe(false);
+    });
+});
 
 describe('parseSummaryTime', () => {
   it('accepts 24-hour HH:MM and H:MM', () => {
@@ -38,6 +53,7 @@ describe('scheduleDailySummary', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date(2026, 0, 10, 8, 0));
     mockLogError.mockClear();
+    mockLogInfo.mockClear();
   });
 
   afterEach(() => {
@@ -78,6 +94,17 @@ describe('scheduleDailySummary', () => {
   it('uses the default silently when the option is missing', () => {
     expect(scheduleDailySummary(undefined, jest.fn())).toEqual({ hours: 9, minutes: 0 });
     expect(mockLogError).not.toHaveBeenCalled();
+  });
+
+  it.each([['off'], [false]])('sends nothing when set to %p', async (value) => {
+    const send = jest.fn().mockResolvedValue(undefined);
+    expect(scheduleDailySummary(value, send)).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+
+    await advance(3 * 24 * 60 * 60 * 1000);
+    expect(send).not.toHaveBeenCalled();
+    expect(mockLogError).not.toHaveBeenCalled();
+    expect(mockLogInfo).toHaveBeenCalledWith(expect.stringContaining('turned off'));
   });
 
   it('keeps the schedule running after a failed send', async () => {

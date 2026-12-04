@@ -23,6 +23,19 @@ export function parseSummaryTime(value: unknown): SummaryTime | null {
   return { hours, minutes };
 }
 
+/** Values of `daily_summary_time` that turn the daily summary off. */
+const OFF_VALUES = ['off', 'false', 'disabled', 'none'];
+
+/**
+ * True when `daily_summary_time` asks for no daily summary: `off` or `false`
+ * (unquoted YAML `false` arrives as a boolean). An empty value is not "off"; it
+ * keeps using the default time as before.
+ */
+export function isSummaryDisabled(value: unknown): boolean {
+  if (value === false) return true;
+  return typeof value === 'string' && OFF_VALUES.includes(value.trim().toLowerCase());
+}
+
 /** Milliseconds from `now` until the next occurrence of the given server-local time. */
 export function msUntilNext(now: Date, time: SummaryTime): number {
   const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), time.hours, time.minutes);
@@ -36,17 +49,23 @@ export function msUntilNext(now: Date, time: SummaryTime): number {
 /**
  * Sends the daily summary every day at `daily_summary_time`. An invalid value
  * falls back to the default time with an error in the log instead of producing a
- * NaN delay, which made the summary repeat in a tight loop.
+ * NaN delay, which made the summary repeat in a tight loop. `off` schedules
+ * nothing and returns null.
  */
 export function scheduleDailySummary(
   configured: unknown,
   send: () => Promise<void>,
-): SummaryTime {
+): SummaryTime | null {
+  if (isSummaryDisabled(configured)) {
+    log.info('Daily summary is turned off (daily_summary_time: off).');
+    return null;
+  }
+
   // A missing or empty value silently uses the default, as before.
   const parsed = parseSummaryTime(configured || DEFAULT_SUMMARY_TIME);
   if (!parsed) {
     log.error(
-      `daily_summary_time must be a quoted 24-hour time like '09:00'; ` +
+      `daily_summary_time must be a quoted 24-hour time like '09:00' or off; ` +
       `using ${DEFAULT_SUMMARY_TIME} instead.`,
     );
   }

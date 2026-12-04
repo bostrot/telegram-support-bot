@@ -9,6 +9,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-26 · End-user experience · Optional `autoreply_ignore_case` lets keyword auto-replies match regardless of upper/lower case (`install` also answers "Install?") · https://github.com/bostrot/telegram-support-bot/pull/228
 - 2026-11-27 · End-user experience · Voice notes, audio files and round video messages from users reach the staff chat (and staff can answer with them) instead of being dropped without any reply · https://github.com/bostrot/telegram-support-bot/pull/229
 - 2026-11-30 · Operator experience · Startup check that the bot can reach the Telegram staff chat, with a fix-it hint for a wrong `staffchat_id`, a bot not in the group, or a group upgraded to a supergroup · https://github.com/bostrot/telegram-support-bot/pull/230
+- 2026-12-01 · Feature · `daily_summary_time: off` turns off the daily summary in the staff chat, which until now could not be disabled · https://github.com/bostrot/telegram-support-bot/pull/231
 - 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
 
 ## Lessons from reviews
@@ -20,12 +21,13 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-26: #227 (config value checks) merged without review comments. Five in a row merged as-is: opt-in behaviour changes with tests and sample-config docs are the accepted pattern.
 - 2026-11-27: #228 (case-insensitive auto-replies) merged without review comments. Still no PR closed unmerged.
 - 2026-11-30: #229 (voice/audio forwarding) merged without review comments; seven of seven merged, none closed unmerged.
+- 2026-12-01: #229 (voice/audio forwarding) merged without review comments; #230 (staff chat startup check) open with green CI and no comments yet. Still no PR closed unmerged.
 - 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
 
 ## Ideas backlog
 
 - **Daily summary time zone** (operator): `daily_summary_time` is interpreted in the server's local time zone, while the docs used to say UTC (UTC only inside the Docker image, which sets no `TZ`). Options: an optional `daily_summary_timezone` (IANA name, default = server zone) or document `TZ` in `docker-compose.yml`. Where: `src/dailysummary.ts`. Open question: whether to keep the old behaviour as default (yes, per the rules).
-- **Way to turn the daily summary off** (operator/staff): today an empty `daily_summary_time` falls back to 09:00, so the summary cannot be disabled. A value like `off`/`false` could skip scheduling. Where: `src/dailysummary.ts`, `config/config-sample.yaml`.
+- **Skip empty daily summaries** (staff): with `daily_summary_time` on, a summary is posted even on days without a single ticket. An opt-in `daily_summary_skip_empty` could stay quiet then. Where: `sendDailySummary` in `src/analytics.ts` (needs the ticket count before formatting).
 - **Bot API date-time entities** (staff): Bot API 9.5 added date/time formatting entities (https://core.telegram.org/bots/api-changelog), which would let ticket timestamps in the staff chat show in each staff member's own time zone. Check grammY support first.
 - **Command menu follow-ups** (staff/end user, after `register_commands`): register the staff menu in category `group_id` chats too (one `chat` scope per group, tolerate failures per group), and localised descriptions via `setMyCommands(..., { language_code })` from a new `language` key. Where: `src/commandmenu.ts`, `src/addons/telegram/index.ts`.
 - **Check other numeric settings at startup** (operator): extend `checkConfigValues` in `src/configfile.ts` to `auto_close_after_days`, `llm_memory_depth`, `web_server_port`, `sentiment_alert_threshold` (same fallback-with-warning pattern).

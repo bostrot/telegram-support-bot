@@ -45,7 +45,7 @@ When a user sends a message to the support bot it creates a ticket which is forw
 - [x] Escalation rules for unanswered tickets, auto-close of stale tickets, business hours with offline message
 
 **Analytics & integrations (v5)**
-- [x] `/stats`, daily summary posted to the staff chat, CSAT rating survey on close
+- [x] `/stats`, daily summary posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off), CSAT rating survey on close
 - [x] Webhooks (`ticket.created`, `ticket.replied`, `ticket.closed`, `ticket.banned`, `csat.rated`, `ticket.escalated`) with HMAC signature
 - [x] Staff groups on Telegram _or_ Signal; embeddable web chat widget
 - [x] Experimental Slack and Discord addons
@@ -161,7 +161,7 @@ There are some breaking changes in the new versions. Please read the following i
 - Node.js **24** or newer is required (`engines` in `package.json`).
 - `npm run prod` now runs the compiled `build/index.js`; run `npm run build` first (the Docker image does this for you).
 - The `docker-compose.yml` uses MongoDB 8 and binds MongoDB, mongo-express and signal-cli to `127.0.0.1`.
-- New optional settings: `log_level`, `staff_roles`, `webhooks`, `canned_responses`, `escalation_rules`, `auto_close_after_days`, `enable_csat`, `daily_summary_time`, the `llm_*` advanced settings, `web_chat.business_hours` and the Slack/Discord addons. All are off by default — copy what you need from `config/config-sample.yaml`.
+- New optional settings: `log_level`, `staff_roles`, `webhooks`, `canned_responses`, `escalation_rules`, `auto_close_after_days`, `enable_csat`, `daily_summary_time`, the `llm_*` advanced settings, `web_chat.business_hours` and the Slack/Discord addons. All are off by default except the daily summary, which is posted to the staff chat at 09:00 unless you set `daily_summary_time: off` — copy what you need from `config/config-sample.yaml`.
 - Language strings: the confirmation sent to users is `language.confirmationMessage`. The old `contactMessage` key is still honoured. All missing strings fall back to built-in defaults.
 - The old `ts-node` production path is gone; `fancy-log` output is now mirrored to `config/debug.log` according to `log_level`.
 
