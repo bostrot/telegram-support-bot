@@ -9,6 +9,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-26 · End-user experience · Optional `autoreply_ignore_case` lets keyword auto-replies match regardless of upper/lower case (`install` also answers "Install?") · https://github.com/bostrot/telegram-support-bot/pull/228
 - 2026-11-27 · End-user experience · Voice notes, audio files and round video messages from users reach the staff chat (and staff can answer with them) instead of being dropped without any reply · https://github.com/bostrot/telegram-support-bot/pull/229
 - 2026-11-30 · Operator experience · Startup check that the bot can reach the Telegram staff chat, with a fix-it hint for a wrong `staffchat_id`, a bot not in the group, or a group upgraded to a supergroup · https://github.com/bostrot/telegram-support-bot/pull/230
+- 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
 
 ## Lessons from reviews
 
@@ -19,6 +20,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-26: #227 (config value checks) merged without review comments. Five in a row merged as-is: opt-in behaviour changes with tests and sample-config docs are the accepted pattern.
 - 2026-11-27: #228 (case-insensitive auto-replies) merged without review comments. Still no PR closed unmerged.
 - 2026-11-30: #229 (voice/audio forwarding) merged without review comments; seven of seven merged, none closed unmerged.
+- 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
 
 ## Ideas backlog
 
@@ -35,3 +37,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Staff chat permission check** (operator, follow-up to the startup staff chat check): after `getChat`, call `getChatMember(staffchat_id, bot id)` and warn when the bot is restricted from sending messages or, with `staffchat_thread_id`, when the topic is closed. Where: `src/addons/telegram/staffchat.ts`.
 - **Same check for category groups** (operator): look up each `categories[].group_id` at startup too, one log line per unreachable group (by category name, not id).
 - **Staff chat check for Signal/Slack/Discord** (addon parity): e.g. Slack `conversations.info` / Discord channel fetch when `staffchat_type` is not Telegram.
+- **"Tickets today/this week" counts messages, not tickets** (staff): `ticket_created` is recorded for every forwarded user message (`processTicket` in `src/users.ts`, condition is only `!autoReplyInfo`), so `/stats` and the daily summary overstate ticket numbers. Fix: count distinct `ticketId`s in `getTicketCount`, or record the event only when a ticket is opened/reopened. Open question: whether webhooks' `ticketCreated` has the same per-message behaviour (it does — same block) and whether integrators rely on it.
+- **Avg resolution time is skewed** (staff): `getAverageResolutionTime` in `src/analytics.ts` pairs every `ticket_created` (= every user message) with the *latest* `ticket_closed` (events are sorted newest first). Reuse the wait-tracking approach of `firstResponseMinutes` (open at first message after a close, end at the next close).
+- **Per-agent response time in `getAgentStats`** (staff): still a TODO; `firstResponseMinutes` could return the replying agent so per-agent averages become possible.

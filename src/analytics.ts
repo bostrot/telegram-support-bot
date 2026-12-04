@@ -48,30 +48,56 @@ export async function handleCSATCallback(ticketId: number, rating: number): Prom
 }
 
 /**
+ * Returns the minutes staff took to answer each time a user was left waiting.
+ *
+ * A wait starts with the first user message (`ticket_created` event) after
+ * the previous staff reply and ends with the next `staff_reply` on the same
+ * ticket. A close (`ticket_closed`) without a reply ends the wait unanswered.
+ */
+export function firstResponseMinutes(
+    createdEvents: Array<{ ticketId: number; timestamp: Date | string }>,
+    replyEvents: Array<{ ticketId: number; timestamp: Date | string }>,
+    closedEvents: Array<{ ticketId: number; timestamp: Date | string }> = [],
+): number[] {
+    const kinds = { created: 0, reply: 1, closed: 2 };
+    const events = [
+        ...createdEvents.map((e) => ({ ...e, kind: kinds.created })),
+        ...replyEvents.map((e) => ({ ...e, kind: kinds.reply })),
+        ...closedEvents.map((e) => ({ ...e, kind: kinds.closed })),
+    ].map((e) => ({ ticketId: e.ticketId, kind: e.kind, time: new Date(e.timestamp).getTime() }))
+        // On equal timestamps the user message comes first, then reply, then close.
+        .sort((a, b) => a.time - b.time || a.kind - b.kind);
+
+    const waitingSince = new Map<number, number>();
+    const minutes: number[] = [];
+    for (const event of events) {
+        if (event.kind === kinds.created) {
+            if (!waitingSince.has(event.ticketId)) waitingSince.set(event.ticketId, event.time);
+            continue;
+        }
+        const since = waitingSince.get(event.ticketId);
+        waitingSince.delete(event.ticketId);
+        if (event.kind === kinds.reply && since !== undefined) {
+            minutes.push((event.time - since) / 60000);
+        }
+    }
+    return minutes;
+}
+
+/**
  * Calculates average first response time in minutes for a given period.
  */
 export async function getAverageResponseTime(startDate?: Date, endDate?: Date): Promise<number | null> {
     try {
         const createdEvents = await db.getAnalyticsEvents('ticket_created', startDate, endDate);
-        const replyEvents = await db.getAnalyticsEvents('first_reply', startDate, endDate);
+        const replyEvents = await db.getAnalyticsEvents('staff_reply', startDate, endDate);
+        const closedEvents = await db.getAnalyticsEvents('ticket_closed', startDate, endDate);
 
-        if (createdEvents.length === 0 || replyEvents.length === 0) return null;
+        const minutes = firstResponseMinutes(createdEvents, replyEvents, closedEvents);
+        if (minutes.length === 0) return null;
 
-        let totalMinutes = 0;
-        let count = 0;
-
-        for (const created of createdEvents) {
-            const matchingReply = replyEvents.find(
-                (r) => r.ticketId === created.ticketId && new Date(r.timestamp) > new Date(created.timestamp),
-            );
-            if (matchingReply) {
-                const diffMs = new Date(matchingReply.timestamp).getTime() - new Date(created.timestamp).getTime();
-                totalMinutes += diffMs / 60000;
-                count++;
-            }
-        }
-
-        return count > 0 ? Math.round(totalMinutes / count * 10) / 10 : null;
+        const total = minutes.reduce((sum, m) => sum + m, 0);
+        return Math.round(total / minutes.length * 10) / 10;
     } catch (err) {
         log.error('Error calculating average response time:', err);
         return null;
@@ -168,7 +194,7 @@ export async function getAgentStats(startDate?: Date, endDate?: Date): Promise<A
         return Array.from(agentMap.entries()).map(([agentId, stats]) => ({
             agent_id: agentId,
             ticketsResolved: stats.ticketsResolved,
-            avgResponseTime: null, // TODO: calculate from first_reply events per agent
+            avgResponseTime: null, // TODO: calculate from staff_reply events per agent
         }));
     } catch (err) {
         log.error('Error getting agent stats:', err);
