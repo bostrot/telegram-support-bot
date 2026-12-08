@@ -97,6 +97,9 @@ language:
   ticketClosed: 'Your ticket was closed by our staff. You can open a new ticket at any time.'
   links: 'Direct support links'
   textFirst: 'Please send us a message before sending an image so that we can help you better.'
+  # Telegram: reply to locations, contacts, polls, dice etc., which can't be forwarded to staff.
+  # Sent as plain text. Set to '' to ignore such messages silently (old behaviour).
+  unsupportedMessage: "Sorry, this kind of message can't be forwarded to our support team. Please send text, photos, videos, voice messages or files instead."
   ticketClosedError: 'You cannot reply to a closed ticket.'
   automatedReply: 'This is an automated reply.'
   automatedReplyAuthor: 'BottyBot.'

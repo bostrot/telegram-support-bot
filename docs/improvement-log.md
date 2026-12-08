@@ -11,6 +11,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-30 · Operator experience · Startup check that the bot can reach the Telegram staff chat, with a fix-it hint for a wrong `staffchat_id`, a bot not in the group, or a group upgraded to a supergroup · https://github.com/bostrot/telegram-support-bot/pull/230
 - 2026-12-01 · Feature · `daily_summary_time: off` turns off the daily summary in the staff chat, which until now could not be disabled · https://github.com/bostrot/telegram-support-bot/pull/231
 - 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
+- 2026-12-08 · End-user experience · Users who send a location, contact, poll, dice or other message type the bot can't forward get a short notice (`language.unsupportedMessage`, `''` = old silence) instead of no reply at all · PR_LINK
 
 ## Lessons from reviews
 
@@ -24,6 +25,8 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-01: #229 (voice/audio forwarding) merged without review comments; #230 (staff chat startup check) open with green CI and no comments yet. Still no PR closed unmerged.
 - 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
 
+- 2026-12-08: #230, #231 and #232 all merged without review comments; nine of nine merged, none closed unmerged. No open `daily-improvement` PRs today.
+
 ## Ideas backlog
 
 - **Daily summary time zone** (operator): `daily_summary_time` is interpreted in the server's local time zone, while the docs used to say UTC (UTC only inside the Docker image, which sets no `TZ`). Options: an optional `daily_summary_timezone` (IANA name, default = server zone) or document `TZ` in `docker-compose.yml`. Where: `src/dailysummary.ts`. Open question: whether to keep the old behaviour as default (yes, per the rules).
@@ -35,7 +38,8 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Auto-reply hit stats** (staff): record which `autoreply` entry fired via `db.recordAnalyticsEvent` and show the top entries in `/stats`, so staff see which FAQ answers deflect tickets. Where: `src/users.ts`, `src/analytics.ts`.
 - **Voice/audio for Signal, Slack and Discord** (addon parity): Signal voice notes arrive as `audio/aac` attachments; check how `src/addons/signal/mapper.ts` maps them today and whether staff can play them. Discord/Slack upload audio as plain files, which already go through the document path.
 - **Location and contact messages** (end user): a user sharing a location or contact card in Telegram is still dropped silently. Forward them as text (`📍 lat, long` link / contact name + number) — careful: a phone number is personal data, so the forwarded text must stay within the staff chat like the rest of the ticket.
-- **Tell users when a message type can't be forwarded** (end user): polls, dice, games and similar messages are still ignored silently; a short `language` text (e.g. "Please send text, photos or files") would stop users waiting for an answer that cannot come.
+- **Forward locations and contacts as text** (end user, follow-up to `unsupportedMessage`): instead of only telling the user, forward a location as a map link and a contact card as name + number to the ticket. Personal data, so it must stay in the staff chat like the rest of the ticket; probably opt-in. Where: `src/unsupported.ts` / `src/files.ts`.
+- **Translated default strings** (end user): every built-in `language` default is English; a `language_preset: de|es|...` could ship translated defaults. Big-ish: needs a translation source and review per language.
 - **Staff chat permission check** (operator, follow-up to the startup staff chat check): after `getChat`, call `getChatMember(staffchat_id, bot id)` and warn when the bot is restricted from sending messages or, with `staffchat_thread_id`, when the topic is closed. Where: `src/addons/telegram/staffchat.ts`.
 - **Same check for category groups** (operator): look up each `categories[].group_id` at startup too, one log line per unreachable group (by category name, not id).
 - **Staff chat check for Signal/Slack/Discord** (addon parity): e.g. Slack `conversations.info` / Discord channel fetch when `staffchat_type` is not Telegram.

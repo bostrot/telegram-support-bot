@@ -8,6 +8,7 @@ import { Addon, Context } from './interfaces';
 import * as analytics from './analytics';
 import * as workflows from './workflows';
 import * as edited from './edited';
+import { UNSUPPORTED_MESSAGE_FILTERS, handleUnsupportedMessage } from './unsupported';
 import { matchedCommand } from './match';
 import * as log from './logger'
 
@@ -159,6 +160,11 @@ export function registerCommonHandlers(addon: Addon, keys?: string[][]) {
   }
   if (addon.sendVideoNote) {
     addon.on([':video_note'], (ctx: Context) => files.fileHandler('video_note', addon, ctx));
+  }
+  // Locations, contacts, polls, dice ... can't be forwarded; tell the user instead of
+  // leaving them waiting. Telegram-only: the other addons never emit these filters.
+  if (addon.platform === 'telegram') {
+    addon.on(UNSUPPORTED_MESSAGE_FILTERS, (ctx: Context) => handleUnsupportedMessage(ctx));
   }
   if (cache.config.forward_edited_messages) {
     addon.on('edited_message', (ctx: Context) => edited.handleEditedMessage(ctx));
