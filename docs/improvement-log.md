@@ -11,7 +11,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-30 · Operator experience · Startup check that the bot can reach the Telegram staff chat, with a fix-it hint for a wrong `staffchat_id`, a bot not in the group, or a group upgraded to a supergroup · https://github.com/bostrot/telegram-support-bot/pull/230
 - 2026-12-01 · Feature · `daily_summary_time: off` turns off the daily summary in the staff chat, which until now could not be disabled · https://github.com/bostrot/telegram-support-bot/pull/231
 - 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
-- 2026-12-09 · Staff experience · Optional `daily_summary_skip_empty` stops the daily summary from being posted to the staff chat when no user wrote in the last 24 hours · PR_LINK
+- 2026-12-09 · Staff experience · Optional `daily_summary_skip_empty` stops the daily summary from being posted to the staff chat when no user wrote in the last 24 hours · https://github.com/bostrot/telegram-support-bot/pull/239
 
 ## Lessons from reviews
 
