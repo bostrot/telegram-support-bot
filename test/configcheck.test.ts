@@ -43,4 +43,57 @@ describe('checkConfigValues', () => {
       expect(warnings).toHaveLength(2);
     }
   });
+
+  it('leaves the optional numeric settings alone when they are missing or valid', () => {
+    const config: Record<string, unknown> = {
+      spam_time: 1, spam_cant_msg: 1,
+      auto_close_after_days: 0.5, llm_memory_depth: 0, sentiment_alert_threshold: 5, web_server_port: 8080,
+    };
+    const before = { ...config };
+    expect(checkConfigValues(config)).toEqual([]);
+    expect(config).toEqual(before);
+  });
+
+  it('converts quoted numbers in the optional numeric settings without a warning', () => {
+    const config: Record<string, unknown> = {
+      spam_time: 1, spam_cant_msg: 1,
+      auto_close_after_days: '7', llm_memory_depth: ' 20 ', sentiment_alert_threshold: '2.5', web_server_port: '8080',
+    };
+    expect(checkConfigValues(config)).toEqual([]);
+    expect(config).toMatchObject({
+      auto_close_after_days: 7, llm_memory_depth: 20, sentiment_alert_threshold: 2.5, web_server_port: 8080,
+    });
+  });
+
+  it('turns auto-close off instead of using text such as "7 days"', () => {
+    const config: Record<string, unknown> = { spam_time: 1, spam_cant_msg: 1, auto_close_after_days: '7 days' };
+    const warnings = checkConfigValues(config);
+    expect(config.auto_close_after_days).toBe(0);
+    expect(warnings).toEqual([
+      'auto_close_after_days must be a plain number of days, e.g. 7 (0 turns auto-close off); ' +
+        'the configured value is not, so 0 is used.',
+    ]);
+  });
+
+  it('replaces out-of-range or non-numeric optional settings with their defaults', () => {
+    const cases: [string, unknown, number][] = [
+      ['auto_close_after_days', -3, 0],
+      ['auto_close_after_days', null, 0],
+      ['llm_memory_depth', 'ten', 10],
+      ['llm_memory_depth', 2.5, 10],
+      ['sentiment_alert_threshold', 0, 2],
+      ['sentiment_alert_threshold', 'low', 2],
+      ['web_server_port', 70000, 3000],
+      ['web_server_port', 'http', 3000],
+      ['web_server_port', 0, 3000],
+    ];
+    for (const [key, bad, fallback] of cases) {
+      const config: Record<string, unknown> = { spam_time: 1, spam_cant_msg: 1, [key]: bad };
+      const warnings = checkConfigValues(config);
+      expect(config[key]).toBe(fallback);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatch(new RegExp(`^${key} must be .* so ${fallback} is used\\.$`));
+      if (typeof bad === 'string') expect(warnings[0]).not.toContain(bad);
+    }
+  });
 });

@@ -67,16 +67,63 @@ const PLACEHOLDERS: Record<string, string> = {
   owner_id: 'YOUR_TELEGRAM_ID',
 };
 
+interface NumberRule {
+  /** Value used when the configured one is unusable. */
+  fallback: number;
+  /** How the value should look, completing "<key> must be ...". */
+  hint: string;
+  min: number;
+  max?: number;
+  /** Fractions such as 0.5 are allowed (otherwise only whole numbers). */
+  fraction?: boolean;
+  /**
+   * When true, a missing key is fine (the defaults in cache.ts cover it) and only
+   * a value that is present but unusable is reported.
+   */
+  optional?: boolean;
+}
+
 /** Numeric settings that are checked, with the value used when they are unusable. */
-export const NUMBER_DEFAULTS: Record<string, number> = {
-  spam_time: 300000,
-  spam_cant_msg: 5,
+const NUMBER_RULES: Record<string, NumberRule> = {
+  spam_time: {
+    fallback: 300000, min: 0,
+    hint: 'a plain number of milliseconds, e.g. 300000 for 5 minutes',
+  },
+  spam_cant_msg: { fallback: 5, min: 0, hint: 'a whole number of messages, e.g. 5' },
+  // Text such as "7 days" made the auto-close check compare against an invalid
+  // date, which closed tickets without stored messages on every run and never
+  // closed the others.
+  auto_close_after_days: {
+    fallback: 0, min: 0, fraction: true, optional: true,
+    hint: 'a plain number of days, e.g. 7 (0 turns auto-close off)',
+  },
+  llm_memory_depth: {
+    fallback: 10, min: 0, optional: true,
+    hint: 'a whole number of messages, e.g. 10 (0 turns the history off)',
+  },
+  sentiment_alert_threshold: {
+    fallback: 2, min: 1, max: 5, fraction: true, optional: true,
+    hint: 'a number from 1 to 5, e.g. 2',
+  },
+  web_server_port: {
+    fallback: 3000, min: 1, max: 65535, optional: true,
+    hint: 'a port number from 1 to 65535, e.g. 8080',
+  },
 };
 
-const NUMBER_HINTS: Record<string, string> = {
-  spam_time: 'a plain number of milliseconds, e.g. 300000 for 5 minutes',
-  spam_cant_msg: 'a whole number of messages, e.g. 5',
-};
+export const NUMBER_DEFAULTS: Record<string, number> = Object.fromEntries(
+  Object.entries(NUMBER_RULES).map(([key, rule]) => [key, rule.fallback]),
+);
+
+/** Returns the value as a number when it is usable for the rule, else undefined. */
+function toNumber(value: unknown, rule: NumberRule): number | undefined {
+  const pattern = rule.fraction ? /^\s*\d+(\.\d+)?\s*$/ : /^\s*\d+\s*$/;
+  const number = typeof value === 'string' && pattern.test(value) ? Number(value) : value;
+  if (typeof number !== 'number' || !Number.isFinite(number)) return undefined;
+  if (!rule.fraction && !Number.isInteger(number)) return undefined;
+  if (number < rule.min || (rule.max !== undefined && number > rule.max)) return undefined;
+  return number;
+}
 
 /**
  * Checks config values that commonly go wrong when editing the sample file.
@@ -99,16 +146,16 @@ export function checkConfigValues(config: Record<string, unknown>): string[] {
     warnings.push(warning);
   }
 
-  for (const [key, fallback] of Object.entries(NUMBER_DEFAULTS)) {
-    const value = config[key];
-    const number = typeof value === 'string' && /^\s*\d+\s*$/.test(value) ? Number(value) : value;
-    if (typeof number === 'number' && Number.isInteger(number) && number >= 0) {
+  for (const [key, rule] of Object.entries(NUMBER_RULES)) {
+    if (rule.optional && !(key in config)) continue;
+    const number = toNumber(config[key], rule);
+    if (number !== undefined) {
       config[key] = number;
       continue;
     }
-    warnings.push(`${key} must be ${NUMBER_HINTS[key]}; the configured value is not, ` +
-      `so ${fallback} is used.`);
-    config[key] = fallback;
+    warnings.push(`${key} must be ${rule.hint}; the configured value is not, ` +
+      `so ${rule.fallback} is used.`);
+    config[key] = rule.fallback;
   }
 
   return warnings;

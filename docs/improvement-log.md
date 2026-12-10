@@ -11,6 +11,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-30 · Operator experience · Startup check that the bot can reach the Telegram staff chat, with a fix-it hint for a wrong `staffchat_id`, a bot not in the group, or a group upgraded to a supergroup · https://github.com/bostrot/telegram-support-bot/pull/230
 - 2026-12-01 · Feature · `daily_summary_time: off` turns off the daily summary in the staff chat, which until now could not be disabled · https://github.com/bostrot/telegram-support-bot/pull/231
 - 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
+- 2026-12-10 · Operator experience · Startup check for `auto_close_after_days`, `llm_memory_depth`, `sentiment_alert_threshold` and `web_server_port`: unusable values (e.g. `7 days`, which made auto-close close message-less tickets on every run) are reported and replaced by the default · PR_LINK
 
 ## Lessons from reviews
 
@@ -23,6 +24,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-30: #229 (voice/audio forwarding) merged without review comments; seven of seven merged, none closed unmerged.
 - 2026-12-01: #229 (voice/audio forwarding) merged without review comments; #230 (staff chat startup check) open with green CI and no comments yet. Still no PR closed unmerged.
 - 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
+- 2026-12-10: #230, #231, #232 merged without review comments. #238 and #239 open with green CI, no review yet; still no `daily-improvement` PR closed unmerged. Kept today's change out of `src/cache.ts`, `src/analytics.ts` and the handler files they touch.
 
 ## Ideas backlog
 
@@ -30,7 +32,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Skip empty daily summaries** (staff): with `daily_summary_time` on, a summary is posted even on days without a single ticket. An opt-in `daily_summary_skip_empty` could stay quiet then. Where: `sendDailySummary` in `src/analytics.ts` (needs the ticket count before formatting).
 - **Bot API date-time entities** (staff): Bot API 9.5 added date/time formatting entities (https://core.telegram.org/bots/api-changelog), which would let ticket timestamps in the staff chat show in each staff member's own time zone. Check grammY support first.
 - **Command menu follow-ups** (staff/end user, after `register_commands`): register the staff menu in category `group_id` chats too (one `chat` scope per group, tolerate failures per group), and localised descriptions via `setMyCommands(..., { language_code })` from a new `language` key. Where: `src/commandmenu.ts`, `src/addons/telegram/index.ts`.
-- **Check other numeric settings at startup** (operator): extend `checkConfigValues` in `src/configfile.ts` to `auto_close_after_days`, `llm_memory_depth`, `web_server_port`, `sentiment_alert_threshold` (same fallback-with-warning pattern).
 - **Whole-word auto-reply matching** (end user): `autoreply` questions match as substrings, so `install` also fires on "reinstalled" or "uninstall". An opt-in word-boundary match (`autoreply_match: contains | word`) would cut false auto-replies. Where: `findAutoReply` in `src/users.ts`. Open question: Unicode word boundaries (`\b` is ASCII-only; use `\p{L}` lookarounds).
 - **Auto-reply hit stats** (staff): record which `autoreply` entry fired via `db.recordAnalyticsEvent` and show the top entries in `/stats`, so staff see which FAQ answers deflect tickets. Where: `src/users.ts`, `src/analytics.ts`.
 - **Voice/audio for Signal, Slack and Discord** (addon parity): Signal voice notes arrive as `audio/aac` attachments; check how `src/addons/signal/mapper.ts` maps them today and whether staff can play them. Discord/Slack upload audio as plain files, which already go through the document path.
@@ -42,3 +43,5 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **"Tickets today/this week" counts messages, not tickets** (staff): `ticket_created` is recorded for every forwarded user message (`processTicket` in `src/users.ts`, condition is only `!autoReplyInfo`), so `/stats` and the daily summary overstate ticket numbers. Fix: count distinct `ticketId`s in `getTicketCount`, or record the event only when a ticket is opened/reopened. Open question: whether webhooks' `ticketCreated` has the same per-message behaviour (it does — same block) and whether integrators rely on it.
 - **Avg resolution time is skewed** (staff): `getAverageResolutionTime` in `src/analytics.ts` pairs every `ticket_created` (= every user message) with the *latest* `ticket_closed` (events are sorted newest first). Reuse the wait-tracking approach of `firstResponseMinutes` (open at first message after a close, end at the next close).
 - **Per-agent response time in `getAgentStats`** (staff): still a TODO; `firstResponseMinutes` could return the replying agent so per-agent averages become possible.
+- **Web port default mismatch** (operator): `web_server_port` defaults to 3000 in `src/cache.ts` but the sample config and the Docker port mapping use 8080, so a config without the key listens on a port the compose file does not publish. Either default to 8080 or document it. Where: `src/cache.ts`, `docker-compose.yml`.
+- **`llm_memory_depth: 0` is ignored in `db.getConversationHistory`** (end user): `src/db.ts` uses `llm_memory_depth || 10`, so 0 becomes 10 there; harmless today because `src/addons/llm.ts` checks `> 0` first, but fragile.
