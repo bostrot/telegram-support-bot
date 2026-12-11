@@ -45,7 +45,7 @@ When a user sends a message to the support bot it creates a ticket which is forw
 - [x] Escalation rules for unanswered tickets, auto-close of stale tickets, business hours with offline message
 
 **Analytics & integrations (v5)**
-- [x] `/stats`, daily summary posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off), CSAT rating survey on close
+- [x] `/stats`, daily summary posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off; `daily_summary_skip_empty: true` skips quiet days), CSAT rating survey on close
 - [x] Webhooks (`ticket.created`, `ticket.replied`, `ticket.closed`, `ticket.banned`, `csat.rated`, `ticket.escalated`) with HMAC signature
 - [x] Staff groups on Telegram _or_ Signal; embeddable web chat widget
 - [x] Experimental Slack and Discord addons

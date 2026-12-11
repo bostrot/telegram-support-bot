@@ -233,10 +233,18 @@ export async function generateDailySummary(): Promise<string> {
 }
 
 /**
- * Sends the daily summary to the staff chat.
+ * Sends the daily summary to the staff chat. With `daily_summary_skip_empty`,
+ * nothing is posted when no user wrote in the last 24 hours.
  */
 export async function sendDailySummary(): Promise<void> {
     try {
+        if (cache.config.daily_summary_skip_empty) {
+            const dayAgo = new Date(Date.now() - 86400000);
+            if (await getTicketCount(dayAgo, new Date()) === 0) {
+                log.info('Daily summary skipped: no user messages in the last 24 hours (daily_summary_skip_empty).');
+                return;
+            }
+        }
         const summary = await generateDailySummary();
         await middleware.sendMessage(
             cache.config.staffchat_id,
