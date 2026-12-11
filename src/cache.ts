@@ -67,6 +67,7 @@ cache.config = {
   staff_roles: [],
   enable_csat: false,
   daily_summary_time: '09:00',
+  daily_summary_skip_empty: false,
   webhooks: [],
   slack_enabled: false,
   discord_enabled: false,
