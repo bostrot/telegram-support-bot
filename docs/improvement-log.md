@@ -24,7 +24,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-11-30: #229 (voice/audio forwarding) merged without review comments; seven of seven merged, none closed unmerged.
 - 2026-12-01: #229 (voice/audio forwarding) merged without review comments; #230 (staff chat startup check) open with green CI and no comments yet. Still no PR closed unmerged.
 - 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
-
 - 2026-12-08: #230, #231 and #232 all merged without review comments; nine of nine merged, none closed unmerged. No open `daily-improvement` PRs today.
 
 ## Ideas backlog
@@ -37,7 +36,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Whole-word auto-reply matching** (end user): `autoreply` questions match as substrings, so `install` also fires on "reinstalled" or "uninstall". An opt-in word-boundary match (`autoreply_match: contains | word`) would cut false auto-replies. Where: `findAutoReply` in `src/users.ts`. Open question: Unicode word boundaries (`\b` is ASCII-only; use `\p{L}` lookarounds).
 - **Auto-reply hit stats** (staff): record which `autoreply` entry fired via `db.recordAnalyticsEvent` and show the top entries in `/stats`, so staff see which FAQ answers deflect tickets. Where: `src/users.ts`, `src/analytics.ts`.
 - **Voice/audio for Signal, Slack and Discord** (addon parity): Signal voice notes arrive as `audio/aac` attachments; check how `src/addons/signal/mapper.ts` maps them today and whether staff can play them. Discord/Slack upload audio as plain files, which already go through the document path.
-- **Location and contact messages** (end user): a user sharing a location or contact card in Telegram is still dropped silently. Forward them as text (`📍 lat, long` link / contact name + number) — careful: a phone number is personal data, so the forwarded text must stay within the staff chat like the rest of the ticket.
 - **Forward locations and contacts as text** (end user, follow-up to `unsupportedMessage`): instead of only telling the user, forward a location as a map link and a contact card as name + number to the ticket. Personal data, so it must stay in the staff chat like the rest of the ticket; probably opt-in. Where: `src/unsupported.ts` / `src/files.ts`.
 - **Translated default strings** (end user): every built-in `language` default is English; a `language_preset: de|es|...` could ship translated defaults. Big-ish: needs a translation source and review per language.
 - **Staff chat permission check** (operator, follow-up to the startup staff chat check): after `getChat`, call `getChatMember(staffchat_id, bot id)` and warn when the bot is restricted from sending messages or, with `staffchat_thread_id`, when the topic is closed. Where: `src/addons/telegram/staffchat.ts`.
