@@ -12,6 +12,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-01 · Feature · `daily_summary_time: off` turns off the daily summary in the staff chat, which until now could not be disabled · https://github.com/bostrot/telegram-support-bot/pull/231
 - 2026-12-02 · Bug fix · "Avg first response" in `/stats` and the daily summary now appears: it is computed from staff replies instead of a `first_reply` event that was never recorded · https://github.com/bostrot/telegram-support-bot/pull/232
 - 2026-12-08 · End-user experience · Users who send a location, contact, poll, dice or other message type the bot can't forward get a short notice (`language.unsupportedMessage`, `''` = old silence) instead of no reply at all · https://github.com/bostrot/telegram-support-bot/pull/238
+- 2026-12-09 · Staff experience · Optional `daily_summary_skip_empty` stops the daily summary from being posted to the staff chat when no user wrote in the last 24 hours · https://github.com/bostrot/telegram-support-bot/pull/239
 
 ## Lessons from reviews
 
@@ -25,11 +26,11 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-01: #229 (voice/audio forwarding) merged without review comments; #230 (staff chat startup check) open with green CI and no comments yet. Still no PR closed unmerged.
 - 2026-12-02: #229 (voice/audio) merged without review comments. #230 and #231 open with green CI and no review yet; no `daily-improvement` PR closed unmerged so far. Kept today's change away from their files (`src/addons/telegram/*`, `src/dailysummary.ts`).
 - 2026-12-08: #230, #231 and #232 all merged without review comments; nine of nine merged, none closed unmerged. No open `daily-improvement` PRs today.
+- 2026-12-09: #230–#232 merged without review comments; #238 (unsupported-message notice) open with green CI and no review yet. Still none closed unmerged. Today's change only shares the log, README and sample config with #238 (different lines).
 
 ## Ideas backlog
 
 - **Daily summary time zone** (operator): `daily_summary_time` is interpreted in the server's local time zone, while the docs used to say UTC (UTC only inside the Docker image, which sets no `TZ`). Options: an optional `daily_summary_timezone` (IANA name, default = server zone) or document `TZ` in `docker-compose.yml`. Where: `src/dailysummary.ts`. Open question: whether to keep the old behaviour as default (yes, per the rules).
-- **Skip empty daily summaries** (staff): with `daily_summary_time` on, a summary is posted even on days without a single ticket. An opt-in `daily_summary_skip_empty` could stay quiet then. Where: `sendDailySummary` in `src/analytics.ts` (needs the ticket count before formatting).
 - **Bot API date-time entities** (staff): Bot API 9.5 added date/time formatting entities (https://core.telegram.org/bots/api-changelog), which would let ticket timestamps in the staff chat show in each staff member's own time zone. Check grammY support first.
 - **Command menu follow-ups** (staff/end user, after `register_commands`): register the staff menu in category `group_id` chats too (one `chat` scope per group, tolerate failures per group), and localised descriptions via `setMyCommands(..., { language_code })` from a new `language` key. Where: `src/commandmenu.ts`, `src/addons/telegram/index.ts`.
 - **Check other numeric settings at startup** (operator): extend `checkConfigValues` in `src/configfile.ts` to `auto_close_after_days`, `llm_memory_depth`, `web_server_port`, `sentiment_alert_threshold` (same fallback-with-warning pattern).
@@ -44,3 +45,4 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **"Tickets today/this week" counts messages, not tickets** (staff): `ticket_created` is recorded for every forwarded user message (`processTicket` in `src/users.ts`, condition is only `!autoReplyInfo`), so `/stats` and the daily summary overstate ticket numbers. Fix: count distinct `ticketId`s in `getTicketCount`, or record the event only when a ticket is opened/reopened. Open question: whether webhooks' `ticketCreated` has the same per-message behaviour (it does — same block) and whether integrators rely on it.
 - **Avg resolution time is skewed** (staff): `getAverageResolutionTime` in `src/analytics.ts` pairs every `ticket_created` (= every user message) with the *latest* `ticket_closed` (events are sorted newest first). Reuse the wait-tracking approach of `firstResponseMinutes` (open at first message after a close, end at the next close).
 - **Per-agent response time in `getAgentStats`** (staff): still a TODO; `firstResponseMinutes` could return the replying agent so per-agent averages become possible.
+- **"Tickets today" means since midnight** (staff): at the default 09:00 the summary's "Tickets today" only covers the night (00:00–09:00). "Last 24 hours" would be more useful for a morning summary. Where: `generateDailySummary` in `src/analytics.ts`. Open question: rename the line or keep the label and change the window.

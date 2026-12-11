@@ -2,13 +2,16 @@
 // It used to read `first_reply` events, which nothing records, so the line
 // never appeared; it is now computed from `ticket_created` and `staff_reply`.
 const mockReply = jest.fn();
-jest.mock('../src/middleware', () => ({ reply: mockReply, sendMessage: jest.fn() }));
+const mockSendMessage = jest.fn();
+jest.mock('../src/middleware', () => ({ reply: mockReply, sendMessage: mockSendMessage }));
 
+import cache from '../src/cache';
 import * as db from '../src/db';
 import {
   firstResponseMinutes,
   generateDailySummary,
   getAverageResponseTime,
+  sendDailySummary,
   showStatsCommand,
 } from '../src/analytics';
 
@@ -24,6 +27,7 @@ function mockEvents(byType: Record<string, Array<{ ticketId: number; timestamp: 
 afterEach(() => {
   (db.getAnalyticsEvents as jest.Mock).mockReset().mockResolvedValue([]);
   mockReply.mockClear();
+  mockSendMessage.mockClear();
 });
 
 describe('firstResponseMinutes', () => {
@@ -79,5 +83,33 @@ describe('staff-facing stats', () => {
 
   it('the daily summary shows the average first response', async () => {
     await expect(generateDailySummary()).resolves.toContain('Avg first response: 12 min');
+  });
+});
+
+describe('daily_summary_skip_empty', () => {
+  afterEach(() => {
+    delete (cache.config as any).daily_summary_skip_empty;
+  });
+
+  it('posts the summary on a quiet day by default (old behaviour)', async () => {
+    await sendDailySummary();
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+    expect(mockSendMessage.mock.calls[0][2]).toContain('Tickets today: 0');
+  });
+
+  it('posts nothing when on and no user wrote in the last 24 hours', async () => {
+    (cache.config as any).daily_summary_skip_empty = true;
+    await sendDailySummary();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    const [type, start, end] = (db.getAnalyticsEvents as jest.Mock).mock.calls[0];
+    expect(type).toBe('ticket_created');
+    expect(end.getTime() - start.getTime()).toBe(86400000);
+  });
+
+  it('still posts when on and a user wrote in the last 24 hours', async () => {
+    (cache.config as any).daily_summary_skip_empty = true;
+    mockEvents({ ticket_created: [ev(1, 0)] });
+    await sendDailySummary();
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
   });
 });

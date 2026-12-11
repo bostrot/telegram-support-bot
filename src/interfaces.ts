@@ -275,6 +275,7 @@ export class Config {
   staff_roles: StaffMemberConfig[] = [];
   enable_csat: boolean = false;
   daily_summary_time: string = '09:00';
+  daily_summary_skip_empty: boolean = false;
   // Webhooks
   webhooks: WebhookConfig[] = [];
   // Integrations
