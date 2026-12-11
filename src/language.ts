@@ -36,6 +36,7 @@ export const defaultLanguage: Partial<Language> = {
   ticketClosed: 'Ticket closed',
   links: 'Links',
   textFirst: 'Please send a text message first.',
+  unsupportedMessage: "Sorry, this kind of message can't be forwarded to our support team. Please send text, photos, videos, voice messages or files instead.",
   ticketClosedError: 'This ticket is closed. Please open a new one.',
   automatedReply: 'Automated Reply',
   automatedReplyAuthor: 'Support Team',

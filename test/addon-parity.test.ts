@@ -144,6 +144,11 @@ describe.each(platforms)('registerCommonHandlers on %s', (platform, messenger, s
     }
   });
 
+  it('answers locations, contacts, polls etc. with a notice on Telegram only', () => {
+    const registered = captured.on.some((f) => Array.isArray(f) && f.includes('message:location') && f.includes('message:contact'));
+    expect(registered).toBe(platform === 'telegram');
+  });
+
   it('answers custom user commands (#84)', async () => {
     // Telegram/Slack/Discord hand over a RegExp match array, Signal a plain string
     const match: unknown = platform === 'signal' ? 'pricing' : ['/pricing', 'pricing'];

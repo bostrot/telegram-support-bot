@@ -165,6 +165,7 @@ export interface Language {
   ticketClosed: string;
   links: string;
   textFirst: string;
+  unsupportedMessage: string; // sent for locations, contacts, polls ...; '' turns it off
   ticketClosedError: string;
   automatedReply: string;
   automatedReplyAuthor: string;
