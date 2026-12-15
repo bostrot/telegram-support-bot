@@ -254,6 +254,7 @@ export class Config {
   autoreply_confirmation: boolean = true;
   autoreply: Autoreply[] = [];
   autoreply_ignore_case: boolean = false;
+  autoreply_whole_word: boolean = false;
   clean_replies: boolean = false;
   pass_start: boolean = false;
   categories: Category[] = [];

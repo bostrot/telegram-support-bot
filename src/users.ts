@@ -77,24 +77,49 @@ function createAutoReplyMessage(msg: string, ctx: Context): string {
 }
 
 /**
+ * Whether `question` appears in `text` as a whole word or phrase: not directly
+ * preceded or followed by a letter, digit or underscore (any script). The check
+ * is only applied on a side where the question itself starts or ends with such a
+ * character, so a question like 'are you sure?' still matches before a space or
+ * at the end of the message.
+ *
+ * @param text - The user's message.
+ * @param question - The configured auto-reply question.
+ * @param ignoreCase - Whether to compare without regard to letter case.
+ * @returns True if the question is found as a whole word.
+ */
+function containsWholeWord(text: string, question: string, ignoreCase: boolean): boolean {
+  const wordChar = /[\p{L}\p{N}\p{M}_]/u;
+  const escaped = question.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const before = wordChar.test(question[0] ?? '') ? '(?<![\\p{L}\\p{N}\\p{M}_])' : '';
+  const after = wordChar.test(question.slice(-1)) ? '(?![\\p{L}\\p{N}\\p{M}_])' : '';
+  return new RegExp(`${before}${escaped}${after}`, ignoreCase ? 'iu' : 'u').test(text);
+}
+
+/**
  * Returns the first `autoreply` entry whose question appears in the message, or
  * undefined. Matching is case-sensitive unless `ignoreCase` is set, so with
  * `autoreply_ignore_case: true` the question 'install' also answers "Install?".
+ * With `wholeWord` (`autoreply_whole_word: true`) the question must appear as a
+ * whole word, so 'install' no longer answers "uninstall" or "reinstalled".
  *
  * @param messageText - The user's message.
  * @param items - Configured auto-reply entries.
  * @param ignoreCase - Whether to compare without regard to letter case.
+ * @param wholeWord - Whether the question must appear as a whole word.
  * @returns The matching entry, if any.
  */
 function findAutoReply(
   messageText: string,
   items: Autoreply[],
   ignoreCase: boolean,
+  wholeWord = false,
 ): Autoreply | undefined {
   const text = ignoreCase ? messageText.toLowerCase() : messageText;
   return items.find((item) => {
     if (!item?.question) return false;
     const question = String(item.question);
+    if (wholeWord) return containsWholeWord(messageText, question, ignoreCase);
     return text.includes(ignoreCase ? question.toLowerCase() : question);
   });
 }
@@ -107,13 +132,18 @@ function findAutoReply(
  */
 async function autoReply(ctx: Context): Promise<boolean> {
   const {
-    config: { autoreply, use_llm: useLlm, autoreply_ignore_case: ignoreCase },
+    config: {
+      autoreply,
+      use_llm: useLlm,
+      autoreply_ignore_case: ignoreCase,
+      autoreply_whole_word: wholeWord,
+    },
   } = cache;
   const messageText = ctx.message.text.toString();
 
   if (autoreply && autoreply.length > 0 && autoreply[0]?.question) {
     // Check common auto-reply questions
-    const match = findAutoReply(messageText, autoreply, ignoreCase);
+    const match = findAutoReply(messageText, autoreply, ignoreCase, wholeWord);
     if (match) {
       reply(ctx, createAutoReplyMessage(match.answer, ctx));
       return true;

@@ -134,6 +134,7 @@ language:
   ticketRef: "Reference code"
 
 autoreply_ignore_case: false # Match autoreply questions regardless of upper/lower case ('install' also answers "Install?")
+autoreply_whole_word: false # Match autoreply questions only as whole words ('install' no longer answers "uninstall" or "reinstalled")
 autoreply:
   - question: 'install'
     answer: "If you want to install the bot, you can use the following link: \

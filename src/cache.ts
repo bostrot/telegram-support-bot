@@ -56,6 +56,7 @@ cache.config = {
   clean_replies: false,
   autoreply_confirmation: true,
   autoreply_ignore_case: false,
+  autoreply_whole_word: false,
   categories: [],
   mongodb_uri: defaultMongoUri(),
   llm_memory_depth: 10,
