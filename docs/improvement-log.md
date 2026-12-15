@@ -14,7 +14,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-08 · End-user experience · Users who send a location, contact, poll, dice or other message type the bot can't forward get a short notice (`language.unsupportedMessage`, `''` = old silence) instead of no reply at all · https://github.com/bostrot/telegram-support-bot/pull/238
 - 2026-12-09 · Staff experience · Optional `daily_summary_skip_empty` stops the daily summary from being posted to the staff chat when no user wrote in the last 24 hours · https://github.com/bostrot/telegram-support-bot/pull/239
 - 2026-12-10 · Operator experience · Startup check for `auto_close_after_days`, `llm_memory_depth`, `sentiment_alert_threshold` and `web_server_port`: unusable values (e.g. `7 days`, which made auto-close close message-less tickets on every run) are reported and replaced by the default · https://github.com/bostrot/telegram-support-bot/pull/240
-- 2026-12-15 · End-user experience · Optional `autoreply_whole_word` makes keyword auto-replies match whole words only, so `install` no longer answers "uninstall" or "reinstalled" · PR_LINK
+- 2026-12-15 · End-user experience · Optional `autoreply_whole_word` makes keyword auto-replies match whole words only, so `install` no longer answers "uninstall" or "reinstalled" · https://github.com/bostrot/telegram-support-bot/pull/244
 
 ## Lessons from reviews
 
