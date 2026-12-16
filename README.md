@@ -130,7 +130,7 @@ If `config/config.yaml` is missing or is not valid YAML, the bot exits on startu
 
 Numbers in the config are checked at startup too: if `spam_time`, `spam_cant_msg`, `auto_close_after_days`, `llm_memory_depth`, `sentiment_alert_threshold` or `web_server_port` is not a usable number (for example `auto_close_after_days: 7 days` or a port above 65535), the bot logs which setting is wrong and uses its default instead. Quoted numbers such as `'7'` are accepted.
 
-With a Telegram staff chat, the bot also looks the chat up once on startup and logs `Staff chat check passed` or an error with the fix: a wrong `staffchat_id`, a bot that is not in the group, or a group Telegram upgraded to a supergroup (which changes its id; send `/id` in the group to get the new one).
+With a Telegram staff chat, the bot also looks the chat up once on startup and logs `Staff chat check passed` or an error with the fix: a wrong `staffchat_id`, a bot that is not in the group, or a group Telegram upgraded to a supergroup (which changes its id; send `/id` in the group to get the new one). It also checks that the bot may post there: it reports a bot that is muted or a regular member of a group where only admins may write (make the bot an admin), media types the bot may not send, and a `staffchat_thread_id` in a group without topics.
 
 The compose stack starts the bot, MongoDB 8, signal-cli and (optionally) mongo-express. Only the bot's web port (`8080`) is published; all other services bind to `127.0.0.1`.
 
