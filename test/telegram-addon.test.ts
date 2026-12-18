@@ -10,6 +10,8 @@ const mockApi = {
   sendVideoNote: jest.fn().mockResolvedValue({ message_id: 12 }),
   setMyCommands: jest.fn().mockResolvedValue(true),
   getChat: jest.fn().mockResolvedValue({ id: -100123, type: 'supergroup' }),
+  getMe: jest.fn().mockResolvedValue({ id: 4242, username: 'dummy_bot' }),
+  getChatMember: jest.fn().mockResolvedValue({ status: 'administrator' }),
   config: { use: jest.fn() },
 };
 
@@ -158,6 +160,13 @@ describe('TelegramAddon', () => {
   it('looks up the Telegram staff chat on startup', async () => {
     await expect(addon.checkStaffChat()).resolves.toBe(true);
     expect(mockApi.getChat).toHaveBeenCalledWith('-100123');
+    expect(mockApi.getChatMember).toHaveBeenCalledWith('-100123', 4242);
+  });
+
+  it('reports a staff chat the bot is in but may not post to', async () => {
+    mockApi.getChat.mockResolvedValueOnce({ id: -100123, type: 'supergroup', permissions: { can_send_messages: false } });
+    mockApi.getChatMember.mockResolvedValueOnce({ status: 'member' });
+    await expect(addon.checkStaffChat()).resolves.toBe(false);
   });
 
   it('skips the staff chat lookup when the staff chat is not on Telegram', async () => {

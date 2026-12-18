@@ -15,6 +15,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-09 · Staff experience · Optional `daily_summary_skip_empty` stops the daily summary from being posted to the staff chat when no user wrote in the last 24 hours · https://github.com/bostrot/telegram-support-bot/pull/239
 - 2026-12-10 · Operator experience · Startup check for `auto_close_after_days`, `llm_memory_depth`, `sentiment_alert_threshold` and `web_server_port`: unusable values (e.g. `7 days`, which made auto-close close message-less tickets on every run) are reported and replaced by the default · https://github.com/bostrot/telegram-support-bot/pull/240
 - 2026-12-14 · Bug fix · "Tickets today/this week" in `/stats` and the daily summary count tickets (a ticket once, again after it was closed and the user wrote again) instead of every forwarded user message · https://github.com/bostrot/telegram-support-bot/pull/243
+- 2026-12-16 · Operator experience · The startup staff chat check also checks the bot's permissions: it reports a muted bot or an admins-only group (staff messages can't be delivered), blocked media types, and `staffchat_thread_id` in a group without topics · https://github.com/bostrot/telegram-support-bot/pull/245
 
 ## Lessons from reviews
 
@@ -31,6 +32,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-09: #230–#232 merged without review comments; #238 (unsupported-message notice) open with green CI and no review yet. Still none closed unmerged. Today's change only shares the log, README and sample config with #238 (different lines).
 - 2026-12-10: #230, #231, #232 merged without review comments. #238 and #239 open with green CI, no review yet; still no `daily-improvement` PR closed unmerged. Kept today's change out of `src/cache.ts`, `src/analytics.ts` and the handler files they touch.
 - 2026-12-14: #238, #239 and #240 merged without review comments; twelve of twelve merged, none closed unmerged, no open `daily-improvement` PRs. Bug fixes with a failing-before test remain the accepted pattern.
+- 2026-12-16: #238, #239 and #240 merged without review comments; twelve of twelve merged, none closed unmerged. #243 (ticket counts) and #244 (whole-word auto-replies) open with green CI, no review yet. Today's change stays out of their files (`src/analytics.ts`, `src/users.ts`, `src/cache.ts`, `src/interfaces.ts`, `config/config-sample.yaml`).
 
 ## Ideas backlog
 
@@ -42,7 +44,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Voice/audio for Signal, Slack and Discord** (addon parity): Signal voice notes arrive as `audio/aac` attachments; check how `src/addons/signal/mapper.ts` maps them today and whether staff can play them. Discord/Slack upload audio as plain files, which already go through the document path.
 - **Forward locations and contacts as text** (end user, follow-up to `unsupportedMessage`): instead of only telling the user, forward a location as a map link and a contact card as name + number to the ticket. Personal data, so it must stay in the staff chat like the rest of the ticket; probably opt-in. Where: `src/unsupported.ts` / `src/files.ts`.
 - **Translated default strings** (end user): every built-in `language` default is English; a `language_preset: de|es|...` could ship translated defaults. Big-ish: needs a translation source and review per language.
-- **Staff chat permission check** (operator, follow-up to the startup staff chat check): after `getChat`, call `getChatMember(staffchat_id, bot id)` and warn when the bot is restricted from sending messages or, with `staffchat_thread_id`, when the topic is closed. Where: `src/addons/telegram/staffchat.ts`.
+- **Closed staff topic check** (operator, follow-up to the staff chat permission check, done 2026-12-16): with `staffchat_thread_id`, warn when that topic is closed or deleted (non-admin bots can't post in closed topics). The Bot API has no plain topic lookup; a probe would have to send something, so it needs a quiet approach first. Where: `src/addons/telegram/staffchat.ts`.
 - **Same check for category groups** (operator): look up each `categories[].group_id` at startup too, one log line per unreachable group (by category name, not id).
 - **Staff chat check for Signal/Slack/Discord** (addon parity): e.g. Slack `conversations.info` / Discord channel fetch when `staffchat_type` is not Telegram.
 - **Avg resolution time is skewed** (staff): `getAverageResolutionTime` in `src/analytics.ts` pairs every `ticket_created` (= every user message) with the *latest* `ticket_closed` (events are sorted newest first). Reuse the wait-tracking approach of `firstResponseMinutes` (open at first message after a close, end at the next close).
