@@ -214,11 +214,15 @@ class TelegramAddon implements Addon {
   }
 
   /**
-   * Logs a clear error at startup when the bot cannot reach the Telegram staff chat.
+   * Logs a clear error at startup when the bot cannot reach the Telegram staff chat
+   * or is not allowed to post there (muted, admins-only group, media blocked).
    */
   async checkStaffChat(): Promise<boolean> {
     if (cache.config.staffchat_type !== Messenger.TELEGRAM) return false;
-    return checkStaffChat((chatId) => this.bot.api.getChat(chatId), cache.config.staffchat_id);
+    return checkStaffChat((chatId) => this.bot.api.getChat(chatId), cache.config.staffchat_id, {
+      getBotMember: async (chatId) => this.bot.api.getChatMember(chatId, (await this.bot.api.getMe()).id),
+      threadId: cache.config.staffchat_thread_id,
+    });
   }
 
   // --- Start and Configure the Bot ---
