@@ -8,9 +8,11 @@ jest.mock('../src/middleware', () => ({ reply: mockReply, sendMessage: mockSendM
 import cache from '../src/cache';
 import * as db from '../src/db';
 import {
+  countTickets,
   firstResponseMinutes,
   generateDailySummary,
   getAverageResponseTime,
+  getTicketCount,
   sendDailySummary,
   showStatsCommand,
 } from '../src/analytics';
@@ -111,5 +113,48 @@ describe('daily_summary_skip_empty', () => {
     mockEvents({ ticket_created: [ev(1, 0)] });
     await sendDailySummary();
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+// "Tickets today/this week" used to count every forwarded user message,
+// because `ticket_created` is recorded per message.
+describe('countTickets', () => {
+  it('counts a ticket once however many messages the user sent', () => {
+    expect(countTickets([ev(1, 0), ev(1, 5), ev(1, 9), ev(2, 3), ev(2, 4)])).toBe(2);
+  });
+
+  it('counts again when the user writes after the ticket was closed', () => {
+    expect(countTickets([ev(1, 0), ev(1, 5), ev(1, 40), ev(1, 45)], [ev(1, 30)])).toBe(2);
+  });
+
+  it('ignores closes without a later message and other tickets\' closes', () => {
+    expect(countTickets([ev(1, 0), ev(1, 10)], [ev(1, 20), ev(2, 5)])).toBe(1);
+  });
+
+  it('is 0 without user messages', () => {
+    expect(countTickets([], [ev(1, 0)])).toBe(0);
+  });
+});
+
+describe('ticket counts in /stats and the daily summary', () => {
+  beforeEach(() => {
+    // Two users, seven messages, one ticket closed and written to again.
+    mockEvents({
+      ticket_created: [ev(1, 0), ev(1, 1), ev(1, 2), ev(2, 3), ev(2, 4), ev(1, 50), ev(1, 51)],
+      ticket_closed: [ev(1, 30)],
+    });
+  });
+
+  it('getTicketCount returns tickets, not messages', async () => {
+    await expect(getTicketCount()).resolves.toBe(3);
+  });
+
+  it('/stats shows the ticket count', async () => {
+    await showStatsCommand({} as any);
+    expect(mockReply.mock.calls[0][1]).toContain('Tickets this week: 3');
+  });
+
+  it('the daily summary shows the ticket count', async () => {
+    await expect(generateDailySummary()).resolves.toContain('Tickets this week: 3');
   });
 });
