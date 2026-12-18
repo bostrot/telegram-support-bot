@@ -107,12 +107,19 @@ describe('describeStaffChatAccess', () => {
     expect(warnings).toEqual([expect.stringMatching(/may not send photos, voice notes in the staff chat/)]);
   });
 
-  it('uses the restricted bot\'s own permissions rather than the group defaults', () => {
+  it('applies both the restricted bot\'s own permissions and the group defaults', () => {
     const { warnings } = describeStaffChatAccess(group({ can_send_documents: false }), {
       status: 'restricted', is_member: true, can_send_messages: true, can_send_documents: true,
       can_send_videos: false,
     });
-    expect(warnings).toEqual([expect.stringMatching(/may not send videos in/)]);
+    expect(warnings).toEqual([expect.stringMatching(/may not send videos, documents in/)]);
+  });
+
+  it('reports an admins-only group even when the restricted bot may send messages itself', () => {
+    const { errors } = describeStaffChatAccess(group({ can_send_messages: false }), {
+      status: 'restricted', is_member: true, can_send_messages: true,
+    });
+    expect(errors).toEqual([expect.stringMatching(/Only admins may send messages/)]);
   });
 
   it('reports a channel where the bot is not allowed to post', () => {

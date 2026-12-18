@@ -79,7 +79,8 @@ export interface StaffChatAccess {
 /**
  * Works out from the staff chat and the bot's membership in it whether the bot
  * may post there. Admins and the owner may always post; a regular member is
- * bound by the group's default permissions, a restricted member by its own.
+ * bound by the group's default permissions, a restricted member by both its own
+ * and the group's (an exception can only take rights away, not add them).
  */
 export function describeStaffChatAccess(
   chat: StaffChatInfo,
@@ -100,11 +101,11 @@ export function describeStaffChatAccess(
         'Make the bot an admin with the "Post messages" right, or use a group as staff chat.');
     }
   } else if (status === 'member' || status === 'restricted') {
-    // A restricted member carries its own permissions; a member inherits the group's.
+    // The group's defaults apply to everyone; a restricted member's own limits come on top.
     const allowed = (key: string): boolean =>
-      (status === 'restricted' ? member[key] : permissions[key]) !== false;
+      permissions[key] !== false && (status !== 'restricted' || member[key] !== false);
     if (!allowed('can_send_messages')) {
-      errors.push(status === 'restricted' ?
+      errors.push(permissions.can_send_messages !== false ?
         'The bot is muted in the staff chat. Lift the restriction for the bot in the group settings, ' +
           'or make the bot an admin.' :
         'Only admins may send messages in the staff chat. Make the bot an admin of the staff group, ' +
