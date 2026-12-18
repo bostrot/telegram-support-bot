@@ -79,3 +79,92 @@ describe('chat with autoreply_ignore_case', () => {
     expect(mockReply).toHaveBeenCalledWith(expect.anything(), 'See the wiki.');
   });
 });
+
+// autoreply_whole_word: questions used to match anywhere inside a word, so
+// 'install' also answered "uninstall" and "reinstalled".
+describe('findAutoReply with whole-word matching', () => {
+  it('still matches inside words by default (old behaviour)', () => {
+    expect(findAutoReply('how do I uninstall it', items, false)?.answer).toBe('See the wiki.');
+    expect(findAutoReply('I reinstalled it', items, false)?.answer).toBe('See the wiki.');
+  });
+
+  it('does not match a question that is only part of a word', () => {
+    expect(findAutoReply('how do I uninstall it', items, false, true)).toBeUndefined();
+    expect(findAutoReply('I reinstalled it', items, false, true)).toBeUndefined();
+    expect(findAutoReply('install_log attached', items, false, true)).toBeUndefined();
+    expect(findAutoReply('install2', items, false, true)).toBeUndefined();
+  });
+
+  it('matches the question as a whole word next to spaces, punctuation or the message edges', () => {
+    expect(findAutoReply('install', items, false, true)?.answer).toBe('See the wiki.');
+    expect(findAutoReply('how to install?', items, false, true)?.answer).toBe('See the wiki.');
+    expect(findAutoReply('"install", please', items, false, true)?.answer).toBe('See the wiki.');
+    expect(findAutoReply('re-install it', items, false, true)?.answer).toBe('See the wiki.');
+  });
+
+  it('matches phrases ending in punctuation', () => {
+    expect(findAutoReply('Are you sure?', items, false, true)?.answer).toBe('Yes.');
+    expect(findAutoReply('Hm. Are you sure?!', items, false, true)?.answer).toBe('Yes.');
+  });
+
+  it('combines with ignore case', () => {
+    expect(findAutoReply('INSTALL help', items, true, true)?.answer).toBe('See the wiki.');
+    expect(findAutoReply('UNINSTALL help', items, true, true)).toBeUndefined();
+    expect(findAutoReply('INSTALL help', items, false, true)).toBeUndefined();
+  });
+
+  it('treats letters of other scripts and accents as part of a word', () => {
+    const de = [{ question: 'Preis', answer: 'ok' }];
+    expect(findAutoReply('Was ist der Preis?', de, false, true)?.answer).toBe('ok');
+    expect(findAutoReply('Preisänderung', de, false, true)).toBeUndefined();
+    expect(findAutoReply('ÄÖÜ', [{ question: 'äöü', answer: 'ok' }], true, true)?.answer).toBe('ok');
+    expect(findAutoReply('xäöü', [{ question: 'äöü', answer: 'ok' }], true, true)).toBeUndefined();
+  });
+
+  it('treats regex characters in questions literally', () => {
+    const q = [{ question: 'c++ (beta)', answer: 'ok' }];
+    expect(findAutoReply('is c++ (beta) out', q, false, true)?.answer).toBe('ok');
+    expect(findAutoReply('is cc (beta) out', q, false, true)).toBeUndefined();
+  });
+});
+
+describe('chat with autoreply_whole_word', () => {
+  const ctx = (text: string): any => ({
+    message: { text, from: { id: 'u1', first_name: 'Ann', language_code: 'en' } },
+    from: { id: 'u1' },
+    session: { groupCategory: null, groupTag: '' },
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.assign(cache.config, {
+      autoreply: items,
+      autoreply_ignore_case: false,
+      clean_replies: true,
+      use_llm: false,
+      show_auto_replied: false,
+    });
+  });
+
+  afterAll(() => {
+    cache.config.autoreply_whole_word = false;
+  });
+
+  it('answers "uninstall" with the install reply by default', async () => {
+    cache.config.autoreply_whole_word = false;
+    await chat(ctx('how do I uninstall?'), { id: 'u1' });
+    expect(mockReply).toHaveBeenCalledWith(expect.anything(), 'See the wiki.');
+  });
+
+  it('does not answer "uninstall" with the install reply when autoreply_whole_word is true', async () => {
+    cache.config.autoreply_whole_word = true;
+    await chat(ctx('how do I uninstall?'), { id: 'u1' });
+    expect(mockReply).not.toHaveBeenCalledWith(expect.anything(), 'See the wiki.');
+  });
+
+  it('still answers "install" when autoreply_whole_word is true', async () => {
+    cache.config.autoreply_whole_word = true;
+    await chat(ctx('how do I install?'), { id: 'u1' });
+    expect(mockReply).toHaveBeenCalledWith(expect.anything(), 'See the wiki.');
+  });
+});
