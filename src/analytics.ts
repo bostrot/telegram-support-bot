@@ -152,12 +152,47 @@ export async function getAverageCSAT(startDate?: Date, endDate?: Date): Promise<
 }
 
 /**
- * Gets ticket count for a given period.
+ * Counts support requests from analytics events.
+ *
+ * `ticket_created` is recorded for every forwarded user message, so counting
+ * events counts messages. A ticket counts once, no matter how many messages
+ * the user sent; when it is closed (`ticket_closed`) and the user writes
+ * again, that is a new request and counts again.
+ */
+export function countTickets(
+    createdEvents: Array<{ ticketId: number; timestamp: Date | string }>,
+    closedEvents: Array<{ ticketId: number; timestamp: Date | string }> = [],
+): number {
+    const events = [
+        ...createdEvents.map((e) => ({ ticketId: e.ticketId, closed: false, time: new Date(e.timestamp).getTime() })),
+        ...closedEvents.map((e) => ({ ticketId: e.ticketId, closed: true, time: new Date(e.timestamp).getTime() })),
+    ]
+        // On equal timestamps the user message comes before the close.
+        .sort((a, b) => a.time - b.time || Number(a.closed) - Number(b.closed));
+
+    const open = new Set<number>();
+    let count = 0;
+    for (const event of events) {
+        if (event.closed) {
+            open.delete(event.ticketId);
+        } else if (!open.has(event.ticketId)) {
+            open.add(event.ticketId);
+            count++;
+        }
+    }
+    return count;
+}
+
+/**
+ * Gets the number of tickets users wrote in during a given period (see
+ * `countTickets`).
  */
 export async function getTicketCount(startDate?: Date, endDate?: Date): Promise<number> {
     try {
-        const events = await db.getAnalyticsEvents('ticket_created', startDate, endDate);
-        return events.length;
+        const createdEvents = await db.getAnalyticsEvents('ticket_created', startDate, endDate);
+        if (createdEvents.length === 0) return 0;
+        const closedEvents = await db.getAnalyticsEvents('ticket_closed', startDate, endDate);
+        return countTickets(createdEvents, closedEvents);
     } catch (err) {
         log.error('Error getting ticket count:', err);
         return 0;
