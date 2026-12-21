@@ -17,6 +17,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-14 · Bug fix · "Tickets today/this week" in `/stats` and the daily summary count tickets (a ticket once, again after it was closed and the user wrote again) instead of every forwarded user message · https://github.com/bostrot/telegram-support-bot/pull/243
 - 2026-12-15 · End-user experience · Optional `autoreply_whole_word` makes keyword auto-replies match whole words only, so `install` no longer answers "uninstall" or "reinstalled" · https://github.com/bostrot/telegram-support-bot/pull/244
 - 2026-12-16 · Operator experience · The startup staff chat check also checks the bot's permissions: it reports a muted bot or an admins-only group (staff messages can't be delivered), blocked media types, and `staffchat_thread_id` in a group without topics · https://github.com/bostrot/telegram-support-bot/pull/245
+- 2026-12-21 · Bug fix · "Avg resolution" in the daily summary measures each ticket from its first message to its close (it paired every message with the ticket's latest close, so a reopened ticket showed days instead of minutes), no longer shows "2h 30m" for 90 minutes, and now also appears in `/stats` · https://github.com/bostrot/telegram-support-bot/pull/PRNUM
 
 ## Lessons from reviews
 
@@ -35,6 +36,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-14: #238, #239 and #240 merged without review comments; twelve of twelve merged, none closed unmerged, no open `daily-improvement` PRs. Bug fixes with a failing-before test remain the accepted pattern.
 - 2026-12-15: #238, #239 and #240 merged without review comments; twelve of twelve merged, none closed unmerged. #243 (ticket counts) open, no review yet; today's change stays out of `src/analytics.ts`.
 - 2026-12-16: #238, #239 and #240 merged without review comments; twelve of twelve merged, none closed unmerged. #243 (ticket counts) and #244 (whole-word auto-replies) open with green CI, no review yet. Today's change stays out of their files (`src/analytics.ts`, `src/users.ts`, `src/cache.ts`, `src/interfaces.ts`, `config/config-sample.yaml`).
+- 2026-12-21: #243, #244 and #245 merged without review comments; fifteen of fifteen merged, none closed unmerged, no open PRs or issues. Stats bug fixes with a failing-before test keep being accepted.
 
 ## Ideas backlog
 
@@ -48,7 +50,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Closed staff topic check** (operator, follow-up to the staff chat permission check, done 2026-12-16): with `staffchat_thread_id`, warn when that topic is closed or deleted (non-admin bots can't post in closed topics). The Bot API has no plain topic lookup; a probe would have to send something, so it needs a quiet approach first. Where: `src/addons/telegram/staffchat.ts`.
 - **Same check for category groups** (operator): look up each `categories[].group_id` at startup too, one log line per unreachable group (by category name, not id).
 - **Staff chat check for Signal/Slack/Discord** (addon parity): e.g. Slack `conversations.info` / Discord channel fetch when `staffchat_type` is not Telegram.
-- **Avg resolution time is skewed** (staff): `getAverageResolutionTime` in `src/analytics.ts` pairs every `ticket_created` (= every user message) with the *latest* `ticket_closed` (events are sorted newest first). Reuse the wait-tracking approach of `firstResponseMinutes` (open at first message after a close, end at the next close).
 - **Per-agent response time in `getAgentStats`** (staff): still a TODO; `firstResponseMinutes` could return the replying agent so per-agent averages become possible.
 - **"Tickets today" means since midnight** (staff): at the default 09:00 the summary's "Tickets today" only covers the night (00:00–09:00). "Last 24 hours" would be more useful for a morning summary. Where: `generateDailySummary` in `src/analytics.ts`. Open question: rename the line or keep the label and change the window.
 - **Web port default mismatch** (operator): `web_server_port` defaults to 3000 in `src/cache.ts` but the sample config and the Docker port mapping use 8080, so a config without the key listens on a port the compose file does not publish. Either default to 8080 or document it. Where: `src/cache.ts`, `docker-compose.yml`.
