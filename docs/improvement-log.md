@@ -17,7 +17,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-14 · Bug fix · "Tickets today/this week" in `/stats` and the daily summary count tickets (a ticket once, again after it was closed and the user wrote again) instead of every forwarded user message · https://github.com/bostrot/telegram-support-bot/pull/243
 - 2026-12-15 · End-user experience · Optional `autoreply_whole_word` makes keyword auto-replies match whole words only, so `install` no longer answers "uninstall" or "reinstalled" · https://github.com/bostrot/telegram-support-bot/pull/244
 - 2026-12-16 · Operator experience · The startup staff chat check also checks the bot's permissions: it reports a muted bot or an admins-only group (staff messages can't be delivered), blocked media types, and `staffchat_thread_id` in a group without topics · https://github.com/bostrot/telegram-support-bot/pull/245
-- 2026-12-21 · Bug fix · "Avg resolution" in the daily summary measures each ticket from its first message to its close (it paired every message with the ticket's latest close, so a reopened ticket showed days instead of minutes), no longer shows "2h 30m" for 90 minutes, and now also appears in `/stats` · https://github.com/bostrot/telegram-support-bot/pull/PRNUM
+- 2026-12-21 · Bug fix · "Avg resolution" in the daily summary measures each ticket from its first message to its close (it paired every message with the ticket's latest close, so a reopened ticket showed days instead of minutes), no longer shows "2h 30m" for 90 minutes, and now also appears in `/stats` · https://github.com/bostrot/telegram-support-bot/pull/247
 
 ## Lessons from reviews
 
