@@ -17,7 +17,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-14 · Bug fix · "Tickets today/this week" in `/stats` and the daily summary count tickets (a ticket once, again after it was closed and the user wrote again) instead of every forwarded user message · https://github.com/bostrot/telegram-support-bot/pull/243
 - 2026-12-15 · End-user experience · Optional `autoreply_whole_word` makes keyword auto-replies match whole words only, so `install` no longer answers "uninstall" or "reinstalled" · https://github.com/bostrot/telegram-support-bot/pull/244
 - 2026-12-16 · Operator experience · The startup staff chat check also checks the bot's permissions: it reports a muted bot or an admins-only group (staff messages can't be delivered), blocked media types, and `staffchat_thread_id` in a group without topics · https://github.com/bostrot/telegram-support-bot/pull/245
-- 2026-12-22 · Feature · Keyword auto-reply entries can set their own `whole_word` / `ignore_case` (true/false), so short keywords like `pay` match whole words only while stems like `refund` still match "refunds"; entries without them follow the global settings as before · PR link in the PR description
+- 2026-12-22 · Feature · Keyword auto-reply entries can set their own `whole_word` / `ignore_case` (true/false), so short keywords like `pay` match whole words only while stems like `refund` still match "refunds"; entries without them follow the global settings as before · https://github.com/bostrot/telegram-support-bot/pull/249
 
 ## Lessons from reviews
 
