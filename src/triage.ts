@@ -52,7 +52,7 @@ Rules:
 
     try {
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-3.5-turbo',
+            model: cache.config.llm_model || 'gpt-5.6-terra',
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: text },

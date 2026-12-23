@@ -64,7 +64,7 @@ async function getResponseFromLLM(ctx: Context, ticketId?: number): Promise<stri
     let response = null;
     try {
         response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-3.5-turbo',
+            model: cache.config.llm_model || 'gpt-5.6-terra',
             messages: [
                 { content: systemPrompt, role: "system" },
                 ...conversationMessages,
@@ -104,7 +104,7 @@ async function getStaffAssistDraft(
 
     try {
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-3.5-turbo',
+            model: cache.config.llm_model || 'gpt-5.6-terra',
             messages: [
                 { content: systemPrompt, role: "system" },
                 ...conversationMessages,
@@ -135,7 +135,7 @@ async function translateText(
             : `Detect the language of this text and translate it to ${targetLang}. Return ONLY the translated text, nothing else:\n\n${text}`;
 
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-3.5-turbo',
+            model: cache.config.llm_model || 'gpt-5.6-terra',
             messages: [
                 { role: "system", content: "You are a professional translator. Always return only the translated text with no additional commentary." },
                 { role: "user", content: prompt },
