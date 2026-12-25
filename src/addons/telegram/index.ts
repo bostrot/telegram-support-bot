@@ -9,6 +9,7 @@ import { registerCommonHandlers } from '../../handlers';
 import * as log from '../../logger'
 import { staffMenu, userMenu } from '../../commandmenu';
 import { checkStaffChat } from './staffchat';
+import { isParseError, toPlainText } from './plaintext';
 
 type BotContext = GrammyContext & SessionFlavor<SessionData>;
 
@@ -90,9 +91,10 @@ class TelegramAddon implements Addon {
 
   // --- Methods required by the Addon interface ---
   async sendMessage(chatId: string | number, text: string, options: Record<string, unknown> = {}): Promise<string | null> {
-    options.disable_web_page_preview = true as unknown as string;
     if (typeof chatId !== 'string' && typeof chatId !== 'number') return null;
-    options = this.withThread(chatId, options);
+    // Copy: the caller's options must not change
+    options = this.withThread(chatId, { ...options, disable_web_page_preview: true });
+    const requestedMode = options.parse_mode;
     // Telegram only supports HTML and MarkdownV2 — convert deprecated Markdown to HTML
     const validModes = ['HTML', 'MarkdownV2'];
     if (options?.parse_mode === 'Markdown') {
@@ -100,8 +102,17 @@ class TelegramAddon implements Addon {
     } else if (options?.parse_mode && !validModes.includes(options.parse_mode as string)) {
       delete options.parse_mode;
     }
-    const response = await this.bot.api.sendMessage(chatId.toString(), text, options);
-    return response.message_id.toString();
+    try {
+      const response = await this.bot.api.sendMessage(chatId.toString(), text, options);
+      return response.message_id.toString();
+    } catch (err) {
+      if (!options.parse_mode || !isParseError(err)) throw err;
+      // Telegram's error description quotes the message, so it is not logged
+      log.info('Telegram could not parse the formatting of a message; sending it as plain text instead.');
+      delete options.parse_mode;
+      const response = await this.bot.api.sendMessage(chatId.toString(), toPlainText(text, requestedMode), options);
+      return response.message_id.toString();
+    }
   }
 
   async sendDocument(

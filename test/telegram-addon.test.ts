@@ -48,6 +48,7 @@ jest.mock('../src/cache', () => ({
 }));
 
 import cache from '../src/cache';
+import * as log from '../src/logger';
 import TelegramAddon from '../src/addons/telegram';
 
 describe('TelegramAddon', () => {
@@ -92,6 +93,65 @@ describe('TelegramAddon', () => {
   it('converts legacy Markdown to HTML', async () => {
     await addon.sendMessage('555', 'hi', { parse_mode: 'Markdown' });
     expect(mockApi.sendMessage.mock.calls[0][2]).toMatchObject({ parse_mode: 'HTML' });
+  });
+
+  describe('when Telegram cannot parse the formatting', () => {
+    const parseError = (detail: string) =>
+      Object.assign(new Error('Call to sendMessage failed!'), {
+        error_code: 400,
+        description: `Bad Request: can't parse entities: ${detail}`,
+      });
+
+    it('delivers the message as plain text instead of losing it', async () => {
+      const logged = [jest.spyOn(log, 'error'), jest.spyOn(log, 'info')];
+      cache.config.staffchat_thread_id = 42;
+      mockApi.sendMessage.mockRejectedValueOnce(parseError('Unsupported start tag "timeout" at byte offset 40'));
+      const text = 'Ticket #T000001 from Ann\n\nI get <timeout> & a &lt; sign';
+
+      await expect(addon.sendMessage('-100123', text, { parse_mode: 'Markdown' })).resolves.toBe('5');
+
+      expect(mockApi.sendMessage).toHaveBeenCalledTimes(2);
+      const [chatId, sentText, options] = mockApi.sendMessage.mock.calls[1];
+      expect(chatId).toBe('-100123');
+      expect(sentText).toBe(text);
+      expect(options).not.toHaveProperty('parse_mode');
+      expect(options).toMatchObject({ message_thread_id: 42 });
+      // Telegram's error quotes the message, so neither may end up in the log
+      expect(logged[1]).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(logged.map((spy) => spy.mock.calls))).not.toContain('timeout');
+      logged.forEach((spy) => spy.mockRestore());
+    });
+
+    it.each([
+      ['MarkdownV2', 'Ticket #T000001 from Ann\n\nv1\\.2 \\(new\\) C:\\\\tmp', 'Ticket #T000001 from Ann\n\nv1.2 (new) C:\\tmp'],
+      ['HTML', '<b>Ann &amp; Bob &lt;3 &amp;lt;', '<b>Ann & Bob <3 &lt;'],
+    ])('removes the %s escaping from the plain text', async (mode, text, expected) => {
+      mockApi.sendMessage.mockRejectedValueOnce(parseError('some detail'));
+      await addon.sendMessage('555', text, { parse_mode: mode });
+      expect(mockApi.sendMessage.mock.calls[1][1]).toBe(expected);
+    });
+
+    it('keeps buttons and leaves the options of the caller alone', async () => {
+      mockApi.sendMessage.mockRejectedValueOnce(parseError('some detail'));
+      const options = { parse_mode: 'HTML', reply_markup: { inline_keyboard: [] as unknown[] } };
+      await addon.sendMessage('555', '1 < 2', options);
+      expect(mockApi.sendMessage.mock.calls[1][2]).toMatchObject({ reply_markup: { inline_keyboard: [] } });
+      expect(options.parse_mode).toBe('HTML');
+    });
+
+    it('does not resend after other errors or when no formatting was requested', async () => {
+      const blocked = Object.assign(new Error('blocked'), {
+        error_code: 403, description: 'Forbidden: bot was blocked by the user',
+      });
+      mockApi.sendMessage.mockRejectedValueOnce(blocked);
+      await expect(addon.sendMessage('555', 'hi', { parse_mode: 'HTML' })).rejects.toBe(blocked);
+      expect(mockApi.sendMessage).toHaveBeenCalledTimes(1);
+
+      const unparsable = parseError('some detail');
+      mockApi.sendMessage.mockRejectedValueOnce(unparsable);
+      await expect(addon.sendMessage('555', 'hi')).rejects.toBe(unparsable);
+      expect(mockApi.sendMessage).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('sends stickers and returns the message id (#107)', async () => {
