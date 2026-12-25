@@ -105,34 +105,64 @@ export async function getAverageResponseTime(startDate?: Date, endDate?: Date): 
 }
 
 /**
- * Calculates average resolution time in minutes for a given period.
+ * Returns the minutes each ticket stayed open until staff closed it.
+ *
+ * `ticket_created` is recorded for every forwarded user message, so a ticket
+ * opens with the first user message after the previous close (or ever) and
+ * is resolved by the next `ticket_closed` on the same ticket. Tickets still
+ * open are left out; a close without a user message before it is ignored.
+ */
+export function resolutionMinutes(
+    createdEvents: Array<{ ticketId: number; timestamp: Date | string }>,
+    closedEvents: Array<{ ticketId: number; timestamp: Date | string }>,
+): number[] {
+    const events = [
+        ...createdEvents.map((e) => ({ ticketId: e.ticketId, closed: false, time: new Date(e.timestamp).getTime() })),
+        ...closedEvents.map((e) => ({ ticketId: e.ticketId, closed: true, time: new Date(e.timestamp).getTime() })),
+    ]
+        // On equal timestamps the user message comes before the close.
+        .sort((a, b) => a.time - b.time || Number(a.closed) - Number(b.closed));
+
+    const openSince = new Map<number, number>();
+    const minutes: number[] = [];
+    for (const event of events) {
+        if (!event.closed) {
+            if (!openSince.has(event.ticketId)) openSince.set(event.ticketId, event.time);
+            continue;
+        }
+        const since = openSince.get(event.ticketId);
+        openSince.delete(event.ticketId);
+        if (since !== undefined) minutes.push((event.time - since) / 60000);
+    }
+    return minutes;
+}
+
+/**
+ * Calculates average resolution time in minutes for a given period (see
+ * `resolutionMinutes`).
  */
 export async function getAverageResolutionTime(startDate?: Date, endDate?: Date): Promise<number | null> {
     try {
         const createdEvents = await db.getAnalyticsEvents('ticket_created', startDate, endDate);
         const closedEvents = await db.getAnalyticsEvents('ticket_closed', startDate, endDate);
 
-        if (createdEvents.length === 0 || closedEvents.length === 0) return null;
+        const minutes = resolutionMinutes(createdEvents, closedEvents);
+        if (minutes.length === 0) return null;
 
-        let totalMinutes = 0;
-        let count = 0;
-
-        for (const created of createdEvents) {
-            const matchingClosed = closedEvents.find(
-                (c) => c.ticketId === created.ticketId && new Date(c.timestamp) > new Date(created.timestamp),
-            );
-            if (matchingClosed) {
-                const diffMs = new Date(matchingClosed.timestamp).getTime() - new Date(created.timestamp).getTime();
-                totalMinutes += diffMs / 60000;
-                count++;
-            }
-        }
-
-        return count > 0 ? Math.round(totalMinutes / count * 10) / 10 : null;
+        const total = minutes.reduce((sum, m) => sum + m, 0);
+        return Math.round(total / minutes.length * 10) / 10;
     } catch (err) {
         log.error('Error calculating average resolution time:', err);
         return null;
     }
+}
+
+/**
+ * Formats a number of minutes as hours and minutes, e.g. 90 -> "1h 30m".
+ */
+export function formatHoursMinutes(totalMinutes: number): string {
+    const rounded = Math.round(totalMinutes);
+    return `${Math.floor(rounded / 60)}h ${rounded % 60}m`;
 }
 
 /**
@@ -258,7 +288,7 @@ export async function generateDailySummary(): Promise<string> {
         summary += `⏱️ Avg first response: ${avgResponseTime} min\n`;
     }
     if (avgResolutionTime !== null) {
-        summary += `✅ Avg resolution: ${Math.round(avgResolutionTime / 60)}h ${Math.round(avgResolutionTime % 60)}m\n`;
+        summary += `✅ Avg resolution: ${formatHoursMinutes(avgResolutionTime)}\n`;
     }
     if (avgCSAT !== null) {
         summary += `⭐ CSAT score: ${avgCSAT}/5.0\n`;
@@ -302,6 +332,7 @@ export async function showStatsCommand(ctx: Context): Promise<void> {
     const todayCount = await getTicketCount(new Date(new Date().toDateString()), new Date());
     const weekCount = await getTicketCount(weekAgo, new Date());
     const avgResponseTime = await getAverageResponseTime(weekAgo, new Date());
+    const avgResolutionTime = await getAverageResolutionTime(weekAgo, new Date());
     const avgCSAT = await getAverageCSAT(weekAgo, new Date());
 
     let stats = `📊 *Support Stats (last 7 days)*\n\n`;
@@ -310,6 +341,9 @@ export async function showStatsCommand(ctx: Context): Promise<void> {
 
     if (avgResponseTime !== null) {
         stats += `⏱️ Avg first response: ${avgResponseTime} min\n`;
+    }
+    if (avgResolutionTime !== null) {
+        stats += `✅ Avg resolution: ${formatHoursMinutes(avgResolutionTime)}\n`;
     }
     if (avgCSAT !== null) {
         stats += `⭐ CSAT score: ${avgCSAT}/5.0\n`;

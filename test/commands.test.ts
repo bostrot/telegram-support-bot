@@ -41,6 +41,7 @@ jest.mock('../src/cache', () => ({
 }));
 
 import * as commands from '../src/commands';
+import * as db from '../src/db';
 import { Context, Messenger } from '../src/interfaces';
 import cache from '../src/cache';
 
@@ -191,6 +192,47 @@ describe('Commands Module', () => {
       const ctx = createMockContext(true);
       await commands.closeCommand(ctx);
       expect(true).toBe(true);
+    });
+
+    it('records the close, so /stats and the daily summary see the ticket as resolved', async () => {
+      (db.getTicketById as jest.Mock).mockResolvedValueOnce({
+        userid: 'user123', ticketId: 7, category: null, messenger: Messenger.TELEGRAM,
+      });
+      const ctx = createMockContext(true);
+      ctx.from = { ...ctx.from, id: 'staff1' };
+      ctx.message.reply_to_message = {
+        from: { is_bot: true },
+        text: 'Ticket #T000007 From: Ann',
+        caption: '',
+      };
+
+      await commands.closeCommand(ctx);
+
+      expect(db.add).toHaveBeenCalledWith('user123', 'closed', '', ctx.messenger);
+      expect(db.recordAnalyticsEvent).toHaveBeenCalledTimes(1);
+      expect(db.recordAnalyticsEvent).toHaveBeenCalledWith('ticket_closed', 7, 'staff1', { closed_by: 'staff' });
+    });
+
+    it('closes the replied ticket and tells its user, not the user of another open ticket', async () => {
+      const ann = { userid: 'ann', ticketId: 7, category: null, messenger: Messenger.SIGNAL };
+      const bob = { userid: 'bob', ticketId: 8, category: null, messenger: Messenger.TELEGRAM };
+      (db.getTicketById as jest.Mock).mockResolvedValueOnce(ann);
+      (db.open as jest.Mock).mockResolvedValueOnce([ann, bob]);
+      const ctx = createMockContext(true);
+      ctx.from = { ...ctx.from, id: 'staff1' };
+      ctx.message.reply_to_message = {
+        from: { is_bot: true },
+        text: 'Ticket #T000007 From: Ann',
+        caption: '',
+      };
+
+      await commands.closeCommand(ctx);
+      (db.open as jest.Mock).mockReset().mockResolvedValue([]);
+
+      expect(db.add).toHaveBeenCalledTimes(1);
+      expect(db.add).toHaveBeenCalledWith('ann', 'closed', '', Messenger.SIGNAL);
+      expect(mockSendMessage).toHaveBeenCalledTimes(1);
+      expect(mockSendMessage).toHaveBeenCalledWith('ann', Messenger.SIGNAL, expect.stringContaining('#T000007'));
     });
   });
 

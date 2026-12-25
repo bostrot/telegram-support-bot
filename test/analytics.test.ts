@@ -10,9 +10,12 @@ import * as db from '../src/db';
 import {
   countTickets,
   firstResponseMinutes,
+  formatHoursMinutes,
   generateDailySummary,
+  getAverageResolutionTime,
   getAverageResponseTime,
   getTicketCount,
+  resolutionMinutes,
   sendDailySummary,
   showStatsCommand,
 } from '../src/analytics';
@@ -156,5 +159,51 @@ describe('ticket counts in /stats and the daily summary', () => {
 
   it('the daily summary shows the ticket count', async () => {
     await expect(generateDailySummary()).resolves.toContain('Tickets this week: 3');
+  });
+});
+
+describe('resolutionMinutes', () => {
+  it('measures from the first user message of a ticket to its close', () => {
+    expect(resolutionMinutes([ev(1, 0), ev(1, 10), ev(1, 20)], [ev(1, 30)])).toEqual([30]);
+  });
+
+  it('pairs each close with the messages since the previous close', () => {
+    expect(resolutionMinutes([ev(1, 0), ev(1, 600), ev(1, 610)], [ev(1, 30), ev(1, 690)])).toEqual([30, 90]);
+  });
+
+  it('leaves out open tickets and closes without a user message', () => {
+    expect(resolutionMinutes([ev(1, 0), ev(2, 5)], [ev(3, 1), ev(1, 20)])).toEqual([20]);
+  });
+});
+
+describe('formatHoursMinutes', () => {
+  it('rounds the minutes and never shows 60m', () => {
+    expect(formatHoursMinutes(90)).toBe('1h 30m');
+    expect(formatHoursMinutes(119.7)).toBe('2h 0m');
+    expect(formatHoursMinutes(29.4)).toBe('0h 29m');
+  });
+});
+
+describe('average resolution in /stats and the daily summary', () => {
+  beforeEach(() => {
+    // Ticket 1 is solved in 30 minutes, reopened ten hours later and solved
+    // again in 90 minutes; ticket 2 is still open.
+    mockEvents({
+      ticket_created: [ev(1, 0), ev(1, 10), ev(1, 20), ev(2, 5), ev(1, 600), ev(1, 610)],
+      ticket_closed: [ev(1, 30), ev(1, 690)],
+    });
+  });
+
+  it('averages the time each ticket stayed open', async () => {
+    await expect(getAverageResolutionTime()).resolves.toBe(60);
+  });
+
+  it('the daily summary shows it', async () => {
+    await expect(generateDailySummary()).resolves.toContain('Avg resolution: 1h 0m');
+  });
+
+  it('/stats shows it', async () => {
+    await showStatsCommand({} as any);
+    expect(mockReply.mock.calls[0][1]).toContain('Avg resolution: 1h 0m');
   });
 });

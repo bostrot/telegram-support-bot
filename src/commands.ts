@@ -177,20 +177,7 @@ const closeCommand = async (ctx: Context): Promise<void> => {
     }
     return;
   }
-  const groups: string[] = [];
-  const { categories, language } = cache.config;
-
-  if (categories) {
-    categories.forEach(category => {
-      if (!category.subgroups || category.subgroups.length === 0) {
-        if (category.group_id === ctx.chat.id) groups.push(category.name);
-      } else {
-        category.subgroups.forEach((sub: { group_id: unknown; name: string }) => {
-          if (sub.group_id === ctx.chat.id) groups.push(sub.name);
-        });
-      }
-    });
-  }
+  const { language } = cache.config;
 
   // Only process if the reply is to a bot message
   if (!ctx.message.reply_to_message.from.is_bot) return;
@@ -204,32 +191,21 @@ const closeCommand = async (ctx: Context): Promise<void> => {
   }
   const { ticket, ticketIdStr } = resolved;
 
-  const tickets = await db.open(groups);
-  let userId: string | null = null;
-  for (const t of tickets) {
-    if ((t.ticketId ?? 0).toString().padStart(6, '0') === ticketIdStr.padStart(6, '0')) {
-      await db.add(t.userid, 'closed', t.category ?? '', ctx.messenger);
-    }
-    userId = t.userid;
-  }
-
-  // Also close directly if not found in open list (ticket might already be closed)
-  if (!userId) {
-    await db.add(ticket.userid, 'closed', ticket.category ?? '', ctx.messenger);
-    userId = ticket.userid;
-  }
+  // Close the resolved ticket itself, on the messenger the user wrote from
+  const userId = ticket.userid;
+  await db.add(userId, 'closed', ticket.category ?? '', ticket.messenger);
+  // Without this event the ticket still counts as open in /stats and the daily summary
+  await db.recordAnalyticsEvent('ticket_closed', ticket.ticketId, ctx.from.id.toString(), { closed_by: 'staff' });
   const paddedTicket = ticketIdStr.toString().padStart(6, '0');
   await middleware.reply(ctx, `${language.ticket} #T${paddedTicket} ${language.closed}`);
-  if (userId) {
-    await middleware.sendMessage(
-      userId,
-      ctx.messenger,
-      `${language.ticket} #T${paddedTicket} ${language.closed}\n\n${language.ticketClosed}`,
-    ).catch(log.error);
-    delete cache.ticketIDs[userId];
-    delete cache.ticketStatus[userId];
-    delete cache.ticketSent[userId];
-  }
+  await middleware.sendMessage(
+    userId,
+    ticket.messenger,
+    `${language.ticket} #T${paddedTicket} ${language.closed}\n\n${language.ticketClosed}`,
+  ).catch(log.error);
+  delete cache.ticketIDs[userId];
+  delete cache.ticketStatus[userId];
+  delete cache.ticketSent[userId];
 };
 
 /**
