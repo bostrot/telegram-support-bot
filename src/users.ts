@@ -103,6 +103,9 @@ function containsWholeWord(text: string, question: string, ignoreCase: boolean):
  * With `wholeWord` (`autoreply_whole_word: true`) the question must appear as a
  * whole word, so 'install' no longer answers "uninstall" or "reinstalled".
  *
+ * An entry can override both settings with its own `ignore_case` / `whole_word`
+ * (true or false); any other value falls back to the global setting.
+ *
  * @param messageText - The user's message.
  * @param items - Configured auto-reply entries.
  * @param ignoreCase - Whether to compare without regard to letter case.
@@ -115,12 +118,14 @@ function findAutoReply(
   ignoreCase: boolean,
   wholeWord = false,
 ): Autoreply | undefined {
-  const text = ignoreCase ? messageText.toLowerCase() : messageText;
   return items.find((item) => {
     if (!item?.question) return false;
     const question = String(item.question);
-    if (wholeWord) return containsWholeWord(messageText, question, ignoreCase);
-    return text.includes(ignoreCase ? question.toLowerCase() : question);
+    const itemIgnoreCase = typeof item.ignore_case === 'boolean' ? item.ignore_case : ignoreCase;
+    const itemWholeWord = typeof item.whole_word === 'boolean' ? item.whole_word : wholeWord;
+    if (itemWholeWord) return containsWholeWord(messageText, question, itemIgnoreCase);
+    if (itemIgnoreCase) return messageText.toLowerCase().includes(question.toLowerCase());
+    return messageText.includes(question);
   });
 }
 

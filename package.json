@@ -26,7 +26,7 @@
     "dependencies": {
         "@grammyjs/transformer-throttler": "^1.2.1",
         "@typescript/native": "npm:typescript@^7.0.2",
-        "axios": "^1.21.1",
+        "axios": "^1.22.0",
         "chalk": "^6.0.1",
         "debug": "^4.4.3",
         "express": "^5.3.0",
@@ -35,7 +35,7 @@
         "grammy": "^1.46.0",
         "mongoose": "^9.12.2",
         "node-fetch": ">=3.3.2",
-        "node-gyp": "^13.1.0",
+        "node-gyp": "^13.2.0",
         "openai": "^7.60.0",
         "sandwich-stream": "^2.0.2",
         "socket.io": "^4.8.4",

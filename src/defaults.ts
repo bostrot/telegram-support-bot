@@ -1,3 +1,6 @@
+/** OpenAI model for all LLM calls when `llm_model` is not set in the config. */
+export const DEFAULT_LLM_MODEL = 'gpt-6-luna';
+
 /**
  * Default MongoDB connection string: the MONGO_URI environment variable (set by
  * docker compose) beats the built-in default. MONGO_URI also overrides an explicit
