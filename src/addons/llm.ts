@@ -1,6 +1,7 @@
 import { Context } from '../interfaces';
 import OpenAI from 'openai';
 import cache from '../cache';
+import { DEFAULT_LLM_MODEL } from '../defaults';
 import * as db from '../db'; // intentionally circular-safe at runtime since llm is imported lazily
 import * as log from '../logger'
 
@@ -64,7 +65,7 @@ async function getResponseFromLLM(ctx: Context, ticketId?: number): Promise<stri
     let response = null;
     try {
         response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-5.6-terra',
+            model: cache.config.llm_model || DEFAULT_LLM_MODEL,
             messages: [
                 { content: systemPrompt, role: "system" },
                 ...conversationMessages,
@@ -104,7 +105,7 @@ async function getStaffAssistDraft(
 
     try {
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-5.6-terra',
+            model: cache.config.llm_model || DEFAULT_LLM_MODEL,
             messages: [
                 { content: systemPrompt, role: "system" },
                 ...conversationMessages,
@@ -135,7 +136,7 @@ async function translateText(
             : `Detect the language of this text and translate it to ${targetLang}. Return ONLY the translated text, nothing else:\n\n${text}`;
 
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-5.6-terra',
+            model: cache.config.llm_model || DEFAULT_LLM_MODEL,
             messages: [
                 { role: "system", content: "You are a professional translator. Always return only the translated text with no additional commentary." },
                 { role: "user", content: prompt },

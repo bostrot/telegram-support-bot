@@ -66,7 +66,7 @@ The bot can connect to OpenAI or any OpenAI-compatible API (LiteLLM, Ollama, vLL
 use_llm: true # Will enable show_auto_replied when set to true
 llm_api_key: 'API_KEY'
 llm_base_url: 'https://api.openai.com/v1'
-llm_model: 'gpt-4o-mini'
+llm_model: 'gpt-6-luna'
 llm_knowledge: >
     Q: What is Botspace?
     A: Botspace is a cloud-based project management tool designed for teams to collaborate, track tasks, and manage workflows efficiently.
