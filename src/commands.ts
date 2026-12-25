@@ -218,6 +218,8 @@ const closeCommand = async (ctx: Context): Promise<void> => {
     await db.add(ticket.userid, 'closed', ticket.category ?? '', ctx.messenger);
     userId = ticket.userid;
   }
+  // Without this event the ticket still counts as open in /stats and the daily summary
+  await db.recordAnalyticsEvent('ticket_closed', ticket.ticketId, ctx.from.id.toString(), { closed_by: 'staff' });
   const paddedTicket = ticketIdStr.toString().padStart(6, '0');
   await middleware.reply(ctx, `${language.ticket} #T${paddedTicket} ${language.closed}`);
   if (userId) {
