@@ -135,6 +135,10 @@ language:
 
 autoreply_ignore_case: false # Match autoreply questions regardless of upper/lower case ('install' also answers "Install?")
 autoreply_whole_word: false # Match autoreply questions only as whole words ('install' no longer answers "uninstall" or "reinstalled")
+# Each entry can override both settings with its own ignore_case / whole_word (true or false):
+#  - question: 'pay'
+#    whole_word: true # answers "how do I pay?" but not "payment" or "paypal"
+#    answer: 'You can pay by card or bank transfer.'
 autoreply:
   - question: 'install'
     answer: "If you want to install the bot, you can use the following link: \
@@ -174,7 +178,7 @@ autoreply:
 use_llm: false # Will enable show_auto_replied when set to true
 llm_api_key: 'API_KEY'
 llm_base_url: 'https://api.openai.com/v1'
-llm_model: 'qwen-2.5-7b-instruct'
+llm_model: 'gpt-6-luna' # With another llm_base_url, set a model name your server offers
 llm_knowledge: >
     Q: What is Botspace?
     A: Botspace is a cloud-based project management tool designed for teams to collaborate, track tasks, and manage workflows efficiently.

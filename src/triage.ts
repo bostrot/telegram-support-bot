@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import cache from './cache';
+import { DEFAULT_LLM_MODEL } from './defaults';
 import * as db from './db';
 import * as log from './logger'
 
@@ -52,7 +53,7 @@ Rules:
 
     try {
         const response = await getLLM().chat.completions.create({
-            model: cache.config.llm_model || 'gpt-3.5-turbo',
+            model: cache.config.llm_model || DEFAULT_LLM_MODEL,
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: text },

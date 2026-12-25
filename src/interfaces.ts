@@ -22,6 +22,10 @@ export interface SessionData {
 export interface Autoreply {
   question: string;
   answer: string;
+  /** Overrides `autoreply_ignore_case` for this entry when set to true or false. */
+  ignore_case?: boolean;
+  /** Overrides `autoreply_whole_word` for this entry when set to true or false. */
+  whole_word?: boolean;
 }
 
 /** Custom user command defined in config (issue #84). */

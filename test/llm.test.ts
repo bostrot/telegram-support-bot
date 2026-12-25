@@ -21,7 +21,6 @@ jest.mock('../src/middleware', () => ({
   config: {
     openai: {
       api_key: 'test-api-key',
-      model: 'gpt-3.5-turbo',
     },
     support: {
       instructions: 'You are an AI assistant helping with customer support.',

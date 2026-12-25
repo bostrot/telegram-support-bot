@@ -168,3 +168,75 @@ describe('chat with autoreply_whole_word', () => {
     expect(mockReply).toHaveBeenCalledWith(expect.anything(), 'See the wiki.');
   });
 });
+
+describe('per-entry ignore_case / whole_word', () => {
+  const mixed = [
+    { question: 'pay', answer: 'Card or bank transfer.', whole_word: true },
+    { question: 'refund', answer: 'Refunds take 5 days.' },
+  ];
+
+  it('lets one entry match whole words while others still match inside words', () => {
+    expect(findAutoReply('how do I pay?', mixed, false)?.answer).toBe('Card or bank transfer.');
+    expect(findAutoReply('my payment failed', mixed, false)).toBeUndefined();
+    expect(findAutoReply('where are my refunds', mixed, false)?.answer).toBe('Refunds take 5 days.');
+  });
+
+  it('lets an entry turn whole-word matching off when it is on globally', () => {
+    const q = [{ question: 'refund', answer: 'ok', whole_word: false }];
+    expect(findAutoReply('where are my refunds', q, false, true)?.answer).toBe('ok');
+  });
+
+  it('lets an entry ignore case, or keep it, independent of the global setting', () => {
+    const loose = [{ question: 'install', answer: 'ok', ignore_case: true }];
+    expect(findAutoReply('Install help?', loose, false)?.answer).toBe('ok');
+    const strict = [{ question: 'API', answer: 'ok', ignore_case: false }];
+    expect(findAutoReply('the api is down', strict, true)).toBeUndefined();
+    expect(findAutoReply('the API is down', strict, true)?.answer).toBe('ok');
+  });
+
+  it('combines per-entry whole_word with per-entry ignore_case', () => {
+    const q = [{ question: 'pay', answer: 'ok', whole_word: true, ignore_case: true }];
+    expect(findAutoReply('PAY now', q, false)?.answer).toBe('ok');
+    expect(findAutoReply('PAYMENT', q, false)).toBeUndefined();
+  });
+
+  it('falls back to the global setting for values that are not true or false', () => {
+    const q: any = [{ question: 'pay', answer: 'ok', whole_word: 'yes', ignore_case: null }];
+    expect(findAutoReply('payment', q, false)?.answer).toBe('ok');
+    expect(findAutoReply('payment', q, false, true)).toBeUndefined();
+    expect(findAutoReply('Pay', q, false)).toBeUndefined();
+  });
+});
+
+describe('chat with a per-entry whole_word', () => {
+  const ctx = (text: string): any => ({
+    message: { text, from: { id: 'u1', first_name: 'Ann', language_code: 'en' } },
+    from: { id: 'u1' },
+    session: { groupCategory: null, groupTag: '' },
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.assign(cache.config, {
+      autoreply: [
+        { question: 'pay', answer: 'Card or bank transfer.', whole_word: true },
+        { question: 'refund', answer: 'Refunds take 5 days.' },
+      ],
+      autoreply_ignore_case: false,
+      autoreply_whole_word: false,
+      clean_replies: true,
+      use_llm: false,
+      show_auto_replied: false,
+    });
+  });
+
+  it('does not answer "payment" with the pay reply', async () => {
+    await chat(ctx('my payment failed'), { id: 'u1' });
+    expect(mockReply).not.toHaveBeenCalledWith(expect.anything(), 'Card or bank transfer.');
+  });
+
+  it('still answers "refunds" with the refund reply', async () => {
+    await chat(ctx('where are my refunds'), { id: 'u1' });
+    expect(mockReply).toHaveBeenCalledWith(expect.anything(), 'Refunds take 5 days.');
+  });
+});

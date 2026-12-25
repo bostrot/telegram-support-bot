@@ -31,7 +31,7 @@ If Telegram can't parse the formatting of a text message (for example because a 
 - [x] Categories and sub-categories routed to different staff groups
 - [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies
 - [x] Configurable confirmation message, ticket ids shown to users (optional)
-- [x] Keyword auto-replies (`autoreply`), optionally matched regardless of upper/lower case (`autoreply_ignore_case`) or only as whole words (`autoreply_whole_word`)
+- [x] Keyword auto-replies (`autoreply`), optionally matched regardless of upper/lower case (`autoreply_ignore_case`) or only as whole words (`autoreply_whole_word`), globally or per entry (`ignore_case` / `whole_word`)
 - [x] Edited user messages are re-posted to staff marked as edited, stickers are forwarded (`forward_stickers`), users may close their own ticket (`allow_user_close`)
 - [x] Run the bot inside a single forum topic of your staff group (`staffchat_thread_id`) or open a new ticket per message (`ticket_per_message`)
 
@@ -68,7 +68,7 @@ The bot can connect to OpenAI or any OpenAI-compatible API (LiteLLM, Ollama, vLL
 use_llm: true # Will enable show_auto_replied when set to true
 llm_api_key: 'API_KEY'
 llm_base_url: 'https://api.openai.com/v1'
-llm_model: 'gpt-4o-mini'
+llm_model: 'gpt-6-luna'
 llm_knowledge: >
     Q: What is Botspace?
     A: Botspace is a cloud-based project management tool designed for teams to collaborate, track tasks, and manage workflows efficiently.
