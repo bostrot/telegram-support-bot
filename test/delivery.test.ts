@@ -55,7 +55,17 @@ const to = (sent: ApiCall[], id: number) => sent.filter((c) => String(c.payload.
 const texts = (sent: ApiCall[], id: number) => to(sent, id).map((c) => c.payload.text).filter(Boolean);
 const fromUser = (content: Record<string, unknown>) => receive(bot, message(cara, privateChat(cara.id), content));
 
-beforeAll(() => TelegramAddon.getInstance().start());
+beforeAll(() => {
+  TelegramAddon.getInstance().start();
+  // Limits of Telegram; files whose id starts with "big" are over 20 MB
+  bot.api.config.use(async (prev, method, payload: any, signal) => {
+    let refused = '';
+    if (payload.caption?.length > 1024) refused = 'message caption is too long';
+    if (payload.text?.length > 4096) refused = 'message is too long';
+    if (method === 'getFile' && payload.file_id.startsWith('big')) refused = 'file is too big';
+    return refused ? { ok: false, error_code: 400, description: `Bad Request: ${refused}` } : prev(method, payload, signal);
+  });
+});
 beforeEach(() => {
   jest.clearAllMocks();
   unreachable.clear();
