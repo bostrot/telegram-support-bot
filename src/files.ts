@@ -4,6 +4,8 @@ import { buildInlineKeyboard, reply, sendMessage } from './middleware';
 import { Addon, Context } from './interfaces';
 import * as log from './logger'
 import { userRefCodeLine } from './refcode';
+import { oneAtATime } from './queue';
+import { countMessage } from './spam';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -104,6 +106,7 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   }
 
   const userInfo = await forwardFile(ctx);
+  if (userInfo === null) return;
   let receiverId: string | number = config.staffchat_id;
   let isPrivate = false;
 
@@ -224,34 +227,32 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
 };
 
 /**
- * Handles file forwarding with caching and spam protection.
+ * Decides whether a file may be forwarded and makes sure its sender has a ticket.
  *
  * @param ctx - The bot context.
- * @param callback - Callback function receiving user information.
+ * @returns The user information for the ticket header, undefined for staff, or null when
+ *   the file must not be forwarded because its sender is over the spam limit or banned.
  */
-async function forwardFile(ctx: Context): Promise<string | undefined> {
-  const ticket = await db.getTicketByUserId(ctx.message.from.id.toString(), ctx.session.groupCategory);
-  let ok = false;
-  if (!ticket || !ticket.status || ticket.status === 'closed') {
-    await db.add(ctx.message.from.id.toString(), 'open', null, ctx.messenger);
-    ok = true;
-  }
-  if (ok || (ticket && ticket.status !== 'banned')) {
-    const sentCount = cache.ticketSent[cache.userId];
-    if (sentCount === undefined) {
-      setTimeout(() => {
-        delete cache.ticketSent[cache.userId];
-      }, cache.config.spam_time);
-      cache.ticketSent[cache.userId] = 0;
-      return forwardHandler(ctx);
-    } else if (sentCount < cache.config.spam_cant_msg) {
-      cache.ticketSent[cache.userId] = sentCount + 1;
-      return forwardHandler(ctx);
-    } else if (sentCount === cache.config.spam_cant_msg) {
-      cache.ticketSent[cache.userId] = sentCount + 1;
-      sendMessage(ctx.chat.id, ticket?.messenger ?? 'telegram', cache.config.language.blockedSpam, {}).catch(log.error);
+async function forwardFile(ctx: Context): Promise<string | undefined | null> {
+  const { session, message, messenger } = ctx;
+  // Like texts: staff are not limited, and neither is an open private chat
+  if (!session.admin && session.mode !== 'private_reply') {
+    const verdict = countMessage(ctx);
+    if (verdict === 'limit') {
+      sendMessage(ctx.chat.id, messenger, cache.config.language.blockedSpam, {}).catch(log.error);
     }
+    if (verdict === 'limit' || verdict === 'blocked') return null;
   }
+
+  const userId = message.from.id.toString();
+  const banned = await oneAtATime(userId, async () => {
+    const ticket = await db.getTicketByUserId(userId, session.groupCategory);
+    if (!ticket || !ticket.status || ticket.status === 'closed') {
+      await db.add(userId, 'open', null, messenger);
+    }
+    return ticket?.status === 'banned';
+  });
+  return banned ? null : forwardHandler(ctx);
 };
 
 /**
@@ -262,7 +263,6 @@ async function forwardFile(ctx: Context): Promise<string | undefined> {
  */
 function forwardHandler(ctx: Context): string | undefined {
   if (ctx.chat.type === 'private') {
-    cache.userId = ctx.message.from.id;
     const userInfo = `${cache.config.language.from} ${ctx.message.from.first_name} ${cache.config.language.language}: ${ctx.message.from.language_code}\n\n`;
     return userInfo;
   } else {

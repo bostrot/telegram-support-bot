@@ -84,7 +84,6 @@ jest.mock('../src/cache', () => ({
     ticketIDs: {},
     ticketStatus: {},
     ticketSent: {},
-    userId: '',
   },
 }));
 

@@ -18,7 +18,7 @@ jest.mock('../src/cache', () => {
         allow_private: true, anonymous_replies: true, autoreply_confirmation: false,
         spam_time: 1, spam_cant_msg: 5, user_commands: [], canned_responses: [], start_keyboard: [], staff_roles: [],
       },
-      ticketIDs: {}, ticketStatus: {}, ticketSent: {}, userId: '', staffMembers: new Map(), mutedTickets: new Set(),
+      ticketIDs: {}, ticketStatus: {}, ticketSent: {}, staffMembers: new Map(), mutedTickets: new Set(),
     },
   };
 });

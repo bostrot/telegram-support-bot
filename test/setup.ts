@@ -50,7 +50,6 @@ jest.mock('../src/cache', () => ({
     spam_cant_msg: 5,
   },
   ticketSent: {},
-  userId: '',
   ticketIDs: [],
   ticketStatus: {},
 }));

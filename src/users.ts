@@ -10,6 +10,7 @@ import * as triage from './triage';
 import * as webhooks from './webhooks';
 import * as workflows from './workflows';
 import { userRefCodeLine } from './refcode';
+import { countMessage } from './spam';
 
 const TIME_BETWEEN_CONFIRMATION_MESSAGES = 86400000; // 24 hours
 
@@ -26,7 +27,8 @@ function formatMessageAsTicket(
   ctx: Context,
   autoReplyInfo?: any,
 ): string {
-  const { config, userId } = cache;
+  const { config } = cache;
+  const userId = ctx.message.from.id;
   let name = `[${esc(ctx.message.from.first_name,)}](tg://user?id=${userId})`;
   if (config.anonymous_tickets || config.staffchat_parse_mode === ParseMode.PLAINTEXT) {
     name = ctx.message.from.first_name;
@@ -297,33 +299,26 @@ async function chat(ctx: Context, chat: { id: string }) {
     return;
   }
 
-  cache.userId = ctx.message.from.id;
+  // Kept in this call: other users' messages are handled at the same time
+  const userId = ctx.message.from.id;
   const isAutoReply = await autoReply(ctx);
   if (isAutoReply && !config.show_auto_replied) return;
   const autoReplyInfo = isAutoReply ? config.language.automatedReplySent : undefined;
 
   // Ensure the user's ticket is tracked
-  if (cache.ticketIDs[cache.userId] === undefined) {
-    cache.ticketIDs[cache.userId] = cache.userId;
+  if (cache.ticketIDs[userId] === undefined) {
+    cache.ticketIDs[userId] = userId;
   }
-  cache.ticketStatus[cache.userId] = true;
+  cache.ticketStatus[userId] = true;
 
-  // If no ticket has been sent yet, fetch from DB and set up spam timer
-  const sentCount = cache.ticketSent[cache.userId];
-  if (sentCount === undefined) {
+  const verdict = countMessage(ctx);
+  if (verdict === 'first') {
     const ticket = await db.getTicketByUserId(chat.id, ctx.session.groupCategory);
     if (ticket) {
       await processTicket(ticket, ctx, chat.id, autoReplyInfo);
     }
-
-    // Prevent multiple notifications for a period defined by spam_time
-    setTimeout(() => {
-      delete cache.ticketSent[cache.userId];
-    }, config.spam_time);
-    cache.ticketSent[cache.userId] = 0;
-  } else if (sentCount < config.spam_cant_msg) {
-    cache.ticketSent[cache.userId] = sentCount + 1;
-    const ticket = await db.getTicketByUserId(cache.userId, ctx.session.groupCategory);
+  } else if (verdict === 'ok') {
+    const ticket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
     if (!ticket) return;
     sendMessage(
       config.staffchat_id,
@@ -345,13 +340,12 @@ async function chat(ctx: Context, chat: { id: string }) {
         ),
       ).catch(log.error);
     }
-  } else if (sentCount === config.spam_cant_msg) {
-    cache.ticketSent[cache.userId] = sentCount + 1;
+  } else if (verdict === 'limit') {
     sendMessage(chat.id, ctx.messenger, config.language.blockedSpam).catch(log.error);
   }
 
   // Log the ticket message for debugging
-  const logTicket = await db.getTicketByUserId(cache.userId, ctx.session.groupCategory);
+  const logTicket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
   if (logTicket) {
     log.info(
       formatMessageAsTicket(

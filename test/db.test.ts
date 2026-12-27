@@ -140,27 +140,34 @@ describe('Database Module', () => {
   describe('addNewTicket (ticket_per_message)', () => {
     it('inserts a new document instead of replacing the existing one', async () => {
       // getNextTicketId reads the highest ticketId
-      mockFindOne.mockReturnValue(query({ ticketId: 7 }));
+      mockFindOne.mockReturnValue(query({ ticketId: 700 }));
       mockCreate.mockResolvedValue({});
 
       const ticketId = await db.addNewTicket('user1', 'support', 'telegram');
 
-      expect(ticketId).toBe(8);
+      expect(ticketId).toBe(701);
       expect(mockCreate).toHaveBeenCalledWith({
         userid: 'user1',
         messenger: 'telegram',
-        ticketId: 8,
+        ticketId: 701,
         status: 'open',
         category: 'support',
       });
       expect(mockFindOneAndReplace).not.toHaveBeenCalled();
     });
 
+    it('gives tickets opened at the same moment different numbers', async () => {
+      mockFindOne.mockReturnValue(query({ ticketId: 800 }));
+      mockCreate.mockResolvedValue({});
+      const ids = await Promise.all(['a', 'b', 'c'].map((user) => db.addNewTicket(user, null, 'telegram')));
+      expect(ids).toEqual([801, 802, 803]);
+    });
+
     it('stores a null category when none is given', async () => {
       mockFindOne.mockReturnValue(query(null));
       mockCreate.mockResolvedValue({});
       await db.addNewTicket('user1', undefined as unknown as null, 'telegram');
-      expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ ticketId: 1, category: null }));
+      expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ category: null }));
     });
   });
 

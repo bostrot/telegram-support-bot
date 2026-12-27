@@ -138,14 +138,20 @@ export async function connect() {
 
 /** Methods **/
 
+// Highest number handed out by this process; it may not be saved yet
+let lastTicketId = 0;
+
 export const getNextTicketId = async () => {
   const lastEntry = await Supportee.findOne()
     .sort({ ticketId: -1 })
     .select('ticketId');
-  const dbMax = lastEntry ? lastEntry.ticketId : 0;
+  const dbMax = lastEntry?.ticketId || 0;
   // Use the higher of DB max or recovery baseline (from chat history scan) to prevent collisions on DB loss
   const baseline = Math.max(dbMax, cache.recoveryBaseline);
-  return baseline + 1;
+  // Users writing at the same moment must not get the same number: it is unique in the
+  // database, so all but one of their messages would be lost
+  lastTicketId = Math.max(baseline, lastTicketId) + 1;
+  return lastTicketId;
 };
 
 export async function check(

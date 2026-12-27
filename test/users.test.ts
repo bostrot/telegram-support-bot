@@ -44,7 +44,6 @@ jest.mock('../src/cache', () => ({
       allow_private: false,
       parse_mode: 'MarkdownV2',
     },
-    userId: '',
     ticketIDs: [],
     ticketStatus: {},
     ticketSent: {},
@@ -84,7 +83,6 @@ import cache from '../src/cache';
 describe('Users Module', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    cache.userId = '';
     cache.ticketIDs = [];
     cache.ticketStatus = {};
     cache.ticketSent = [];
@@ -167,7 +165,6 @@ describe('Users Module', () => {
 
       await users.chat(ctx, { id: 'chat123' });
 
-      expect(cache.userId).toBe('user123');
       expect(cache.ticketStatus['user123']).toBe(true);
       expect(cache.ticketSent['user123']).toBe(0);
       
