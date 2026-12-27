@@ -100,7 +100,12 @@ export async function checkAutoClose(): Promise<void> {
             // Check if there's been recent activity
             const lastActivity = await db.getLastActivity(ticket);
 
-            if (!lastActivity || lastActivity < cutoffDate) {
+            if (!lastActivity) {
+                // Nothing is known about a ticket of an earlier version: its time starts now
+                await db.touch(ticket.ticketId);
+                continue;
+            }
+            if (lastActivity < cutoffDate) {
                 // Only this ticket: with ticket_per_message its user may have others
                 await db.add(ticket.ticketId, 'closed', ticket.category, ticket.messenger);
                 await db.setClosedAt(ticket.ticketId);
