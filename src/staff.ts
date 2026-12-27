@@ -1,4 +1,5 @@
 import cache from './cache';
+import { resetSpamLimit } from './spam';
 import * as middleware from './middleware';
 import * as db from './db';
 import { Context } from './interfaces';
@@ -7,7 +8,6 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
-import { resetSpamLimit } from './spam';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
