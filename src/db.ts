@@ -36,6 +36,8 @@ export interface ISupportee extends mongoose.Document {
   // Analytics fields
   first_response_at: Date | null;
   closed_at: Date | null;
+  /** Staff members with a private chat about this ticket ("Reply private"). */
+  private_staff: string[];
   // Alias of ticketId (schema `alias: 'id'`); no longer declared on mongoose.Document in v9
   id?: any;
 }
@@ -56,6 +58,7 @@ export const SupporteeSchema = new mongoose.Schema<ISupportee>({
   sentiment_score: { type: Number, default: null },
   first_response_at: { type: Date, default: null },
   closed_at: { type: Date, default: null },
+  private_staff: { type: [String], default: [] },
 });
 
 const Supportee = mongoose.model(getCollectionName(), SupporteeSchema);
@@ -191,6 +194,11 @@ export async function getTicketById(
 /** Finds a ticket by its number, which is unique across all categories. */
 export async function findTicket(ticketId: number): Promise<ISupportee | null> {
   return await Supportee.findOne({ ticketId }) as ISupportee | null;
+}
+
+/** Remembers for whom the bot opened a private chat about a ticket. */
+export async function addPrivateStaff(ticketId: number, staffId: string): Promise<void> {
+  await Supportee.updateOne({ ticketId }, { $addToSet: { private_staff: staffId } });
 }
 
 export async function getTicketByInternalId (

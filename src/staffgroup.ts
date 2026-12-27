@@ -1,5 +1,5 @@
 import cache from './cache';
-import { Context } from './interfaces';
+import { Context, Messenger } from './interfaces';
 import { ISupportee } from './db';
 
 /** Whether an update comes from the main staff chat, which may do everything. */
@@ -24,6 +24,16 @@ export function ownCategories(chatId: string | number): string[] {
 export function mayHandle(ctx: Context, ticket: ISupportee): boolean {
   if (isMainStaffChat(ctx)) return true;
   return Boolean(ticket.category) && ownCategories(ctx.chat.id).includes(String(ticket.category));
+}
+
+/** The Telegram groups whose members are staff of a ticket. */
+export function staffGroups(ticket: ISupportee): Array<string | number> {
+  const { categories, staffchat_id: staffchatId, staffchat_type: staffchatType } = cache.config;
+  const own = (Array.isArray(categories) ? categories : [])
+    .flatMap((category) => category.subgroups ?? [category])
+    .filter((group) => group.group_id && ticket.category && String(group.name) === String(ticket.category))
+    .map((group) => group.group_id);
+  return staffchatType === Messenger.TELEGRAM ? [staffchatId, ...own] : own;
 }
 
 /**

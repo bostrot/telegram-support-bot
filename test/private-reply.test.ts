@@ -25,13 +25,13 @@ jest.mock('../src/cache', () => {
 jest.mock('../src/db', () => ({
   checkBan: jest.fn(), addInternalNote: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
   getTicketById: jest.fn(), findTicket: jest.fn(), getTicketByUserId: jest.fn(), getTicketByInternalId: jest.fn(),
-  addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
+  addPrivateStaff: jest.fn(), addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
 }));
 
 import * as db from '../src/db';
 import { timing } from '../src/album';
 import TelegramAddon from '../src/addons/telegram';
-import { ApiCall, calls, group, message, person, press, privateChat, receive, unreachable } from './telegram-sim';
+import { ApiCall, calls, group, hidden, members, message, person, press, privateChat, receive, unreachable } from './telegram-sim';
 
 // Finds a ticket by its number alone
 const findTicket = (db as unknown as { findTicket: jest.Mock }).findTicket;
@@ -51,6 +51,7 @@ const popup = (sent: ApiCall[]) => {
   expect(id).toBeDefined();
   return rest;
 };
+let ticket: any;
 const sentTo = (sent: ApiCall[], id: number) => sent.filter((c) => String(c.payload.chat_id) === String(id));
 
 describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"Reply private" pressed in the %s', (_name, chat) => {
@@ -69,8 +70,12 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
     (db.addInternalNote as jest.Mock).mockClear();
     (db.getTicketById as jest.Mock).mockImplementation(async (id, category) =>
       category === 'Sales' ? findTicket(Number(id)) : null);
-    findTicket.mockImplementation(async (id) =>
-      id === 5 ? { ticketId: 5, userid: '77', messenger: 'telegram', status: 'open' } : null);
+    ticket = { ticketId: 5, userid: '77', messenger: 'telegram', status: 'open', category: 'Sales', private_staff: [] };
+    findTicket.mockImplementation(async (id) => (id === ticket.ticketId ? ticket : null));
+    (db.addPrivateStaff as jest.Mock).mockImplementation(async (_id, staffId) => { ticket.private_staff.push(staffId); });
+    members.clear();
+    hidden.clear();
+    for (const who of [ann, ben]) members.add(`${chat.id}:${who.id}`);
     (db.getTicketByUserId as jest.Mock).mockImplementation(async (id) =>
       ({ ticketId: 5, userid: String(id), messenger: 'telegram', status: 'open', name: 'x' }));
   });
@@ -147,12 +152,13 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   });
 
   it('passes on what a customer writes, also with !note', async () => {
+    await receive(bot, press(ann, chat, BUTTON));
     await receive(bot, press(customer, privateChat(customer.id), 'private:11:5'));
     expect(sentTo(await receive(bot, message(customer, privateChat(customer.id), { text: '!note hi' })), ann.id)).toHaveLength(1);
   });
 
   it.each([['new', BUTTON, 'Dear Cara C.'], ['old', OLD_BUTTON, 'Dear Cara C.']])('looks up the name for a %s button', async (_kind, button, greeting) => {
-    findTicket.mockResolvedValue({ ticketId: 5, userid: '77', messenger: 'telegram', status: 'open', name: 'Cara C.' });
+    ticket.name = 'Cara C.';
     await receive(bot, press(ann, chat, button));
     const [answer] = sentTo(await receive(bot, message(ann, privateChat(ann.id), { text: 'hello' })), customer.id);
     expect(answer.payload.text).toMatch(new RegExp(`^${greeting},`));
@@ -197,11 +203,40 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   });
 
   it('lets the customer answer in private, with their name on files', async () => {
+    await receive(bot, press(ann, chat, BUTTON));
     await receive(bot, press(customer, privateChat(customer.id), 'private:11:5'));
     expect(sentTo(await receive(bot, message(customer, privateChat(customer.id), { text: 'thanks' })), ann.id)).toHaveLength(1);
     const [file] = sentTo(await receive(bot, message(customer, privateChat(customer.id), photo('mine'))), ann.id);
     expect(file.payload.caption).toContain('Cara');
     expect(file.payload.caption).toContain('mine');
+  });
+
+  describe('when the ticket was closed meanwhile', () => {
+    beforeEach(async () => {
+      await receive(bot, press(ann, chat, BUTTON));
+      await receive(bot, press(customer, privateChat(customer.id), 'private:11:5'));
+      ticket.status = 'closed';
+    });
+    const fromCustomer = (content: Record<string, unknown>) => receive(bot, message(customer, privateChat(customer.id), content));
+
+    it('still knows who the customer is', async () => {
+      (db.getTicketByUserId as jest.Mock).mockImplementation(async () => ticket);
+      // Opening a ticket replaces the closed one, which gets a new number
+      (db.add as jest.Mock).mockImplementation(async () => { ticket = { ...ticket, ticketId: 6, status: 'open' }; });
+      for (const file of ['first', 'second']) {
+        const sent = await fromCustomer(photo(file));
+        expect(sentTo(sent, ann.id).map((c) => c.payload.caption)).toEqual([expect.stringMatching(/#T000005 from Cara .*(first|second)$/s)]);
+        expect(sentTo(sent, customer.id)).toEqual([]);
+      }
+      expect(db.add).not.toHaveBeenCalled();
+      (db.add as jest.Mock).mockReset();
+    });
+
+    it('passes on a text with !note, also when the ticket is gone', async () => {
+      ticket = { ...ticket, ticketId: 6 };
+      expect(sentTo(await fromCustomer({ text: '!note hi' }), ann.id)).toHaveLength(1);
+      expect(db.addInternalNote).not.toHaveBeenCalled();
+    });
   });
 
   it('does not make a private chat a staff chat after a press in a category group', async () => {
@@ -229,5 +264,119 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
     await expect(receive(bot, { channel_post: { message_id: 1, date: 1, chat: { id: -900, type: 'channel', title: 'c' }, ...photo('news') } }))
       .resolves.toBeDefined();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('who may use a "Reply private" button', () => {
+  const { bot } = TelegramAddon.getInstance('1:x');
+  const stranger = person(66, 'Stan');
+  const BILLING_GROUP = group(-300);
+  const REFUSED = { text: 'Sorry, this button is not available to you or no longer works.', show_alert: true };
+  const TEXT = { text: 'a private text' };
+
+  beforeEach(() => {
+    unreachable.clear();
+    members.clear();
+    hidden.clear();
+    members.add('-100:11').add('-200:12');
+    ticket = { ticketId: 5, userid: '77', name: 'Cara', messenger: 'telegram', status: 'open', category: 'Sales', private_staff: [] };
+    findTicket.mockReset().mockImplementation(async (id) => (id === ticket.ticketId ? ticket : null));
+    (db.addPrivateStaff as jest.Mock).mockReset().mockImplementation(async (_id, staffId) => { ticket.private_staff.push(staffId); });
+    (db.getTicketByUserId as jest.Mock).mockResolvedValue(null);
+  });
+  afterEach(async () => {
+    for (const who of [ann, ben, customer, stranger]) await receive(bot, press(who, privateChat(who.id), END));
+  });
+
+  /** Presses a button and writes a text to the bot; returns who got that text privately. */
+  const reaches = async (who: any, chat: any, data: string) => {
+    const pressed = await receive(bot, press(who, chat, data));
+    const written = await receive(bot, message(who, privateChat(who.id), TEXT));
+    const to = written.filter((c) => c.payload.text?.startsWith('Dear')).map((c) => c.payload.chat_id);
+    if (to.length === 0) {
+      expect(popup(pressed)).toEqual(REFUSED);
+      expect(pressed).toHaveLength(pressed.filter((c) => ['answerCallbackQuery', 'getChatMember'].includes(c.method)).length);
+    }
+    return to;
+  };
+
+  it.each([
+    ['the staff chat', ann, STAFF_CHAT],
+    ['the group of the category', ben, SALES_GROUP],
+  ])('lets staff in %s write to the customer, with new and old buttons', async (_name, who, chat) => {
+    expect(await reaches(who, chat, BUTTON)).toEqual(['77']);
+    expect(await reaches(who, chat, OLD_BUTTON)).toEqual(['77']);
+  });
+
+  it.each([
+    ['another category', BILLING_GROUP],
+    ['a group that is not for staff', group(-900)],
+  ])('refuses in the group of %s', async (_name, chat) => {
+    expect(await reaches(ben, chat, BUTTON)).toEqual([]);
+    expect(await reaches(ben, chat, OLD_BUTTON)).toEqual([]);
+  });
+
+  it('refuses strangers in a private chat', async () => {
+    for (const data of [BUTTON, OLD_BUTTON, 'private:11:5', '11---Ann---Sales---5', 'private:66:5']) {
+      expect(await reaches(stranger, privateChat(66), data)).toEqual([]);
+    }
+  });
+
+  it('refuses a colleague for whom the private chat was not opened', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    expect(await reaches(ben, privateChat(12), BUTTON)).toEqual([]);
+  });
+
+  it('refuses a person who is not the customer of the ticket the button names', async () => {
+    for (const data of ['private:78:5', '78---Olaf---Sales---5']) expect(await reaches(ann, STAFF_CHAT, data)).toEqual([]);
+  });
+
+  it('lets the customer write only to staff who wrote to them', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    expect(await reaches(customer, privateChat(77), 'private:11:5')).toEqual(['11']);
+    await receive(bot, press(customer, privateChat(77), END));
+    for (const data of ['private:12:5', 'private:78:5', 'private:77:5', '78---Olaf---Sales---5']) {
+      expect(await reaches(customer, privateChat(77), data)).toEqual([]);
+    }
+  });
+
+  it('lets both sides go on in the private chat', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    await receive(bot, press(ann, privateChat(11), END));
+    expect(await reaches(ann, privateChat(11), BUTTON)).toEqual(['77']);
+  });
+
+  it('refuses staff who have left the group', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    await receive(bot, press(ann, privateChat(11), END));
+    members.clear();
+    expect(await reaches(ann, privateChat(11), BUTTON)).toEqual([]);
+    expect(await reaches(customer, privateChat(77), 'private:11:5')).toEqual([]);
+  });
+
+  it('goes by what it remembers when a group hides its members', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    hidden.add('-100').add('-200');
+    expect(await reaches(customer, privateChat(77), 'private:11:5')).toEqual(['11']);
+    await receive(bot, press(customer, privateChat(77), END));
+    expect(await reaches(customer, privateChat(77), '12---Ben---Sales---5')).toEqual([]);
+  });
+
+  it('keeps old buttons in private chats working for both sides', async () => {
+    expect(await reaches(customer, privateChat(77), '12---Ben---Sales---5')).toEqual(['12']);
+    expect(await reaches(ben, privateChat(12), BUTTON)).toEqual(['77']);
+    expect(await reaches(ann, privateChat(11), OLD_BUTTON)).toEqual(['77']);
+  });
+
+  it.each(['private:77:99', '77---Cara---Sales---99', '77---Cara---undefined---undefined', '77---x', 'private:77:x', 'private:77', 'zzz'])(
+    'answers "%s" politely and does nothing', async (data) => {
+      expect(await reaches(ann, STAFF_CHAT, data)).toEqual([]);
+      expect(db.addPrivateStaff).not.toHaveBeenCalled();
+    });
+
+  it('leaves an open private chat alone when another button is refused', async () => {
+    await receive(bot, press(ann, STAFF_CHAT, BUTTON));
+    expect(popup(await receive(bot, press(ann, STAFF_CHAT, 'private:78:5')))).toEqual(REFUSED);
+    expect(sentTo(await receive(bot, message(ann, privateChat(11), TEXT)), 77)).toHaveLength(1);
   });
 });

@@ -2,6 +2,8 @@ import { Context, Messenger, ModeData } from './interfaces';
 import TelegramAddon from './addons/telegram';
 import cache from './cache';
 import * as db from './db';
+import { ISupportee } from './db';
+import { mayHandle, staffGroups } from './staffgroup';
 import * as middleware from './middleware';
 import * as team from './team';
 import * as log from './logger'
@@ -124,14 +126,65 @@ function initInline(bot: TelegramAddon) {
   return keys;
 }
 
+interface PrivateButton {
+  /** The person the button writes to. */
+  userid: string;
+  ticketid: string;
+  /** Only buttons of version 6.4.0 and earlier have it. */
+  name?: string;
+}
+
 /** Reads what a "Reply Private" button carries. */
-function parsePrivateButton(data: string): { userid: string; ticketid: string; name?: string } | null {
+function parsePrivateButton(data = ''): PrivateButton | null {
   const ids = data.match(/^private:(.+):(\d+)$/);
   if (ids) return { userid: ids[1], ticketid: ids[2] };
   // Buttons from before also had the name, which may contain the separator, and the category
   const parts = data.split('---');
-  if (parts.length < 4) return null;
+  if (parts.length < 4 || !/^\d+$/.test(parts[parts.length - 1])) return null;
   return { userid: parts[0], ticketid: parts[parts.length - 1], name: parts.slice(1, -2).join('---') };
+}
+
+/**
+ * Asks Telegram whether a person is in one of the staff groups of a ticket.
+ *
+ * @returns null when Telegram does not tell, for example because the group hides its members.
+ */
+async function isInStaffGroup(ticket: ISupportee, userId: string): Promise<boolean | null> {
+  let unknown = false;
+  for (const groupId of staffGroups(ticket)) {
+    try {
+      const member = await TelegramAddon.getInstance().bot.api.getChatMember(groupId, Number(userId));
+      if (['creator', 'administrator', 'member'].includes(member.status)) return true;
+      if (member.status === 'restricted' && member.is_member) return true;
+    } catch (err) {
+      unknown = true;
+      log.error('Could not look up a group member:', err instanceof Error ? err.message : err);
+    }
+  }
+  return unknown ? null : false;
+}
+
+/**
+ * Checks who may use a "Reply Private" button.
+ *
+ * - In a group: staff of the ticket, who write to its customer.
+ * - In a private chat: the ticket's customer and the staff member for whom the bot opened
+ *   the private chat, who write to each other.
+ *
+ * @returns The id of the staff member, or null when this person may not use the button.
+ */
+async function privateChatStaff(ctx: Context, button: PrivateButton, ticket: ISupportee): Promise<string | null> {
+  const presser = String(ctx.callbackQuery.from.id);
+  const customer = String(ticket.userid);
+  const toCustomer = button.userid === customer;
+  if (toCustomer && mayHandle(ctx, ticket)) return presser;
+  if (ctx.chat.type !== 'private' || (!toCustomer && presser !== customer)) return null;
+
+  const staffId = toCustomer ? presser : button.userid;
+  const inGroup = await isInStaffGroup(ticket, staffId);
+  if (ticket.private_staff?.includes(staffId)) return inGroup === false ? null : staffId;
+  // Up to version 6.4.0 the bot did not remember for whom it opened a private chat
+  return button.name !== undefined && inGroup ? staffId : null;
 }
 
 /** Asks Telegram for the first name of a person. */
@@ -192,20 +245,22 @@ async function callbackQuery(ctx: Context) {
   }
 
   const button = parsePrivateButton(data);
-  if (!button) {
-    await ctx.answerCbQuery();
+  const ticket = button && await db.findTicket(Number(button.ticketid));
+  const staffId = ticket && await privateChatStaff(ctx, button, ticket);
+  if (!staffId) {
+    await ctx.answerCbQuery(cache.config.language.prvChatNotAvailable, true);
     return;
   }
   const { userid, ticketid } = button;
-  const ticket = await db.findTicket(Number(ticketid));
-  const ownName = String(ticket?.userid) === userid ? ticket?.name : null;
+  const toCustomer = String(ticket.userid) === userid;
 
   ctx.session.mode = 'private_reply';
   ctx.session.modeData = {
     ticketid,
     userid,
-    name: ownName || button.name || await firstName(userid),
-    category: ticket?.category ?? '',
+    name: (toCustomer && ticket.name) || button.name || await firstName(userid),
+    category: ticket.category ?? '',
+    staff: toCustomer,
   };
 
   const messageText =
@@ -232,7 +287,9 @@ async function callbackQuery(ctx: Context) {
   });
 
   // Telegram lets a bot write only to people who have started it
-  if (!opened) {
+  if (opened) {
+    await db.addPrivateStaff(ticket.ticketId, staffId).catch(log.error);
+  } else {
     ctx.session.mode = '';
     ctx.session.modeData = {} as ModeData;
   }

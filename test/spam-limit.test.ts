@@ -40,7 +40,7 @@ jest.mock('../src/db', () => {
       .filter((e) => e.ticketId === id && ['ticket_created', 'ticket_closed'].includes(e.type)).pop()?.type !== 'ticket_created')),
     getTicketById: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === id) ?? null)),
     findTicket: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === id) ?? null)),
-    getTicketByInternalId: jest.fn(),
+    getTicketByInternalId: jest.fn(), addPrivateStaff: jest.fn().mockResolvedValue(undefined),
     getTicketByUserId: jest.fn((id) => later(() => mockTickets.filter((t) => t.userid === String(id)).pop() ?? null)),
     add: jest.fn((id) => later(() => {
       mockTickets.push({ ticketId: mockTickets.length + 1, userid: String(id), messenger: 'telegram', status: 'open', name: 'x' });
@@ -54,7 +54,7 @@ import { countMessage, resetSpamLimit } from '../src/spam';
 import * as triage from '../src/triage';
 import { webhooks } from '../src/webhooks';
 import TelegramAddon from '../src/addons/telegram';
-import { ApiCall, calls, group, message, person, press, privateChat, receive } from './telegram-sim';
+import { ApiCall, calls, group, message, person, press, privateChat, receive, members } from './telegram-sim';
 
 const { bot } = TelegramAddon.getInstance('1:x');
 const STAFF_CHAT = group(-100);
@@ -159,6 +159,7 @@ describe('spam limit', () => {
     const staff = person(1013, 'Max');
     expect(notices(await burst(writes(staff, photos(9), STAFF_CHAT)))).toEqual([]);
 
+    members.add('-100:1013');
     await receive(bot, press(person(1012, 'Lea'), privateChat(1012), '1013---Max---null---1'));
     const sent = await burst(writes(person(1012, 'Lea'), photos(9)));
     expect(sent.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === '1013')).toHaveLength(9);
