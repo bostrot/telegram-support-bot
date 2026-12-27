@@ -26,7 +26,7 @@ When a user sends a message to the support bot it creates a ticket which is forw
 If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives.
 
 **Ticketing**
-- [x] File forwarding from and to user
+- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note
 - [x] MongoDB-backed open/closed tickets, reopen, ban/unban, anti-spam
 - [x] Categories and sub-categories routed to different staff groups
 - [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies. "Reply in private" (`allow_private`) opens it in the private chat between the bot and the person who pressed the button: what they write or send there goes to the user until they press "End". The staff chat itself is not affected

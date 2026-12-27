@@ -120,27 +120,33 @@ class TelegramAddon implements Addon {
     document: unknown,
     other?: Record<string, unknown>,
     signal?: AbortSignal,
-  ): Promise<void> {
+  ): Promise<string | null> {
     try {
-      await this.bot.api.sendDocument(chatId, document as never, this.withThread(chatId, other) as never, signal as any);
+      const response = await this.bot.api.sendDocument(chatId, document as never, this.withThread(chatId, other) as never, signal as any);
+      return response?.message_id?.toString() ?? null;
     } catch (err) {
       log.error('Failed to send document:', err);
+      return null;
     }
   }
 
-  async sendPhoto(chatId: string | number, photo: unknown, options?: Record<string, unknown>): Promise<void> {
+  async sendPhoto(chatId: string | number, photo: unknown, options?: Record<string, unknown>): Promise<string | null> {
     try {
-      await this.bot.api.sendPhoto(chatId, photo as never, this.withThread(chatId, options) as never);
+      const response = await this.bot.api.sendPhoto(chatId, photo as never, this.withThread(chatId, options) as never);
+      return response?.message_id?.toString() ?? null;
     } catch (err) {
       log.error('Failed to send photo:', err);
+      return null;
     }
   }
 
-  async sendVideo(chatId: string | number, video: unknown, options?: Record<string, unknown>): Promise<void> {
+  async sendVideo(chatId: string | number, video: unknown, options?: Record<string, unknown>): Promise<string | null> {
     try {
-      await this.bot.api.sendVideo(chatId, video as never, this.withThread(chatId, options) as never);
+      const response = await this.bot.api.sendVideo(chatId, video as never, this.withThread(chatId, options) as never);
+      return response?.message_id?.toString() ?? null;
     } catch (err) {
       log.error('Failed to send video:', err);
+      return null;
     }
   }
 

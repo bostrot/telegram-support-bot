@@ -24,7 +24,7 @@ jest.mock('../src/cache', () => {
 });
 jest.mock('../src/db', () => ({
   checkBan: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
-  getTicketById: jest.fn(), getTicketByUserId: jest.fn(), getTicketByInternalId: jest.fn(),
+  findTicket: jest.fn(), getTicketByUserId: jest.fn(), getTicketByInternalId: jest.fn(),
   addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
 }));
 
@@ -61,8 +61,8 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   beforeEach(() => {
     unreachable.clear();
     (db.add as jest.Mock).mockClear();
-    (db.getTicketById as jest.Mock).mockImplementation(async (id, category) =>
-      String(id) === '5' && category === 'Sales' ? { ticketId: 5, userid: '77', messenger: 'telegram', status: 'open' } : null);
+    (db.findTicket as jest.Mock).mockImplementation(async (id) =>
+      id === 5 ? { ticketId: 5, userid: '77', messenger: 'telegram', status: 'open' } : null);
     (db.getTicketByUserId as jest.Mock).mockImplementation(async (id) =>
       ({ ticketId: 5, userid: String(id), messenger: 'telegram', status: 'open', name: 'x' }));
   });
@@ -84,7 +84,7 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
 
   it('keeps answers to other tickets going to the right customer', async () => {
     await receive(bot, press(ann, chat, BUTTON));
-    (db.getTicketById as jest.Mock).mockResolvedValue({ ticketId: 6, userid: '78', name: 'Olaf', messenger: 'telegram', status: 'open' });
+    (db.findTicket as jest.Mock).mockResolvedValue({ ticketId: 6, userid: '78', name: 'Olaf', messenger: 'telegram', status: 'open' });
     const reply = message(ben, chat, {
       text: 'for Olaf',
       reply_to_message: { message_id: 3, date: 1, chat, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: 'Ticket #T000006 from Olaf Language: en\n\nhi' },
@@ -149,12 +149,12 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
 
   it('keeps a category chosen by one person in a group away from the others', async () => {
     await receive(bot, message(ann, STAFF_CHAT, { text: 'Billing' }));
-    (db.getTicketById as jest.Mock).mockClear();
+    (db.getTicketByUserId as jest.Mock).mockClear();
     await receive(bot, message(ben, STAFF_CHAT, {
       text: 'answer',
-      reply_to_message: { message_id: 3, date: 1, chat: STAFF_CHAT, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: 'Ticket #T000006 from Olaf Language: en' },
+      reply_to_message: { message_id: 3, date: 1, chat: STAFF_CHAT, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: 'see tg://user?id=78' },
     }));
-    expect(db.getTicketById).toHaveBeenCalledWith(6, null);
+    expect(db.getTicketByUserId).toHaveBeenLastCalledWith('78', null);
   });
 
   it('answers the rating buttons', async () => {

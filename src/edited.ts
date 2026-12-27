@@ -3,6 +3,7 @@ import * as db from './db';
 import * as middleware from './middleware';
 import { Context } from './interfaces';
 import * as log from './logger';
+import { categoryGroup } from './categorygroup';
 
 /**
  * Forwards an edited user message to the staff chat (forward_edited_messages, #147).
@@ -33,8 +34,9 @@ export async function handleEditedMessage(ctx: Context): Promise<boolean> {
   const text = `${config.language.ticket} #T${paddedId} ${config.language.from} ${name} ${config.language.editedMessage}:\n\n${esc(msg.text)}`;
 
   await middleware.sendMessage(config.staffchat_id, config.staffchat_type, text).catch(log.error);
-  if (ctx.session.group && ctx.session.group !== config.staffchat_id) {
-    await middleware.sendMessage(ctx.session.group, ticket.messenger, text).catch(log.error);
+  const group = categoryGroup(ctx);
+  if (group) {
+    await middleware.sendMessage(group, ticket.messenger, text).catch(log.error);
   }
 
   await db.addTicketMessage(ticket.ticketId, 'user', userId, `[${config.language.editedMessage}] ${msg.text}`);

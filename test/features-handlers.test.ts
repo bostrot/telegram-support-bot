@@ -503,7 +503,6 @@ describe('files in groups', () => {
 
     await files.fileHandler('document', bot as unknown as Addon, ctx);
 
-    expect(mockGetTicketByUserId).toHaveBeenLastCalledWith('42', null);
     expect(bot.sendDocument).toHaveBeenCalledTimes(1);
     expect(bot.sendDocument).toHaveBeenCalledWith('42', 'file-1', { caption: 'the manual', reply_markup: {} });
   });

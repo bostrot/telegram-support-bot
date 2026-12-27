@@ -17,6 +17,7 @@ export const defaultLanguage: Partial<Language> = {
   language: 'Language',
   msg_sent: 'Message sent!',
   file_sent: 'File sent!',
+  file_not_sent: 'The file could not be sent to the user.',
   usr_with_ticket: 'User with ticket',
   banned: 'Banned',
   replyPrivate: 'Reply in private chat',

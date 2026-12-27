@@ -11,6 +11,7 @@ import * as webhooks from './webhooks';
 import * as workflows from './workflows';
 import { userRefCodeLine } from './refcode';
 import { countMessage } from './spam';
+import { categoryGroup } from './categorygroup';
 
 const TIME_BETWEEN_CONFIRMATION_MESSAGES = 86400000; // 24 hours
 
@@ -262,7 +263,8 @@ async function processTicket(
   }
 
   // If group flag is set and not the admin chat, forward to group chat
-  if (ctx.session.group && ctx.session.group !== config.staffchat_id) {
+  const group = categoryGroup(ctx);
+  if (group) {
     const groupOptions = config.allow_private
       ? {
         parse_mode: 'none',
@@ -271,7 +273,7 @@ async function processTicket(
       : { parse_mode: config.parse_mode };
 
     sendMessage(
-      ctx.session.group,
+      group,
       ticket.messenger,
       formatMessageAsTicket(
         ticket.ticketId,
@@ -329,9 +331,10 @@ async function chat(ctx: Context, chat: { id: string }) {
         autoReplyInfo,
       ),
     ).catch(log.error);
-    if (ctx.session.group && ctx.session.group !== config.staffchat_id) {
+    const group = categoryGroup(ctx);
+    if (group) {
       sendMessage(
-        ctx.session.group,
+        group,
         ticket.messenger,
         formatMessageAsTicket(
           ticket.ticketId,

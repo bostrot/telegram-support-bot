@@ -25,7 +25,7 @@ jest.mock('../src/db', () => {
   return {
     checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
     getTicketByInternalId: jest.fn(),
-    getTicketById: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === Number(id)) ?? null)),
+    findTicket: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === id) ?? null)),
     getTicketByUserId: jest.fn((id) => later(() => mockTickets.filter((t) => t.userid === String(id)).pop() ?? null)),
     add: jest.fn((id) => later(() => {
       mockTickets.push({ ticketId: mockTickets.length + 1, userid: String(id), messenger: 'telegram', status: 'open', name: 'x' });
