@@ -29,7 +29,7 @@ jest.mock('../src/db', () => ({
   getTicketById: jest.fn().mockResolvedValue({ ticketId: 5, userid: '77', name: 'Cara', messenger: 'telegram', status: 'open' }),
   findTicket: jest.fn().mockResolvedValue({ ticketId: 5, userid: '77', name: 'Cara', messenger: 'telegram', status: 'open' }),
   getTicketByUserId: jest.fn(async (id) => ({ ticketId: 5, userid: String(id), name: 'Cara', messenger: 'telegram', status: 'open' })),
-  isNewTicket: jest.fn().mockResolvedValue(false), addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(),
+  isNewTicket: jest.fn().mockResolvedValue(false), touch: jest.fn(), addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(),
 }));
 
 import cache from '../src/cache';

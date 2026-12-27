@@ -15,7 +15,7 @@ jest.mock('../src/db', () => ({
   getTicketByInternalId: jest.fn().mockResolvedValue(null),
   getAllUsers: jest.fn().mockResolvedValue([]),
   add: jest.fn().mockResolvedValue(0),
-  addTicketMessage: jest.fn().mockResolvedValue(undefined),
+  touch: jest.fn(), addTicketMessage: jest.fn().mockResolvedValue(undefined),
   addIdAndName: jest.fn().mockResolvedValue(undefined),
   open: jest.fn().mockResolvedValue([]),
   recordAnalyticsEvent: jest.fn().mockResolvedValue(undefined),

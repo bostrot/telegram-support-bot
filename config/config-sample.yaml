@@ -222,7 +222,7 @@ llm_knowledge: >
     A: 99.9% SLA for paid plans.
 
 # --- AI Advanced Settings ---
-llm_memory_depth: 10 # Number of messages to include in conversation history (0 = disabled)
+llm_memory_depth: 10 # Number of messages stored per ticket, for the AI and /ticket (0 = store none)
 auto_triage: false # Auto-classify incoming tickets with AI (category, priority, summary)
 sentiment_alert_threshold: 2 # Flag tickets with sentiment score <= this value (1-5 scale)
 staff_assist: false # Generate AI draft replies for staff members

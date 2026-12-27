@@ -420,7 +420,13 @@ export class Context {
     type: string;
   } = {} as Context['chat'];
   session: SessionData = {} as SessionData;
-  callbackQuery: { data: string; from: { id: string | number }; id: string } = { data: '', from: { id: '' }, id: '' };
+  callbackQuery: {
+    data: string;
+    from: { id: string | number };
+    id: string;
+    /** The message with the button (Telegram only). */
+    message?: { reply_markup?: { inline_keyboard: Array<Array<{ callback_data?: string }>> } };
+  } = { data: '', from: { id: '' }, id: '' };
   from: { username: string; id: string | number } = { username: '', id: '' };
   /** The bot's own account (Telegram only). */
   me?: { id: number };

@@ -22,7 +22,7 @@ jest.mock('../src/cache', () => {
 });
 const mockTickets: any[] = [];
 jest.mock('../src/db', () => ({
-  checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
+  checkBan: jest.fn(), addIdAndName: jest.fn(), touch: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
   isNewTicket: jest.fn().mockResolvedValue(false), setFirstResponseAt: jest.fn(),
   addInternalNote: jest.fn(), addPrivateStaff: jest.fn().mockResolvedValue(undefined), getTicketByInternalId: jest.fn().mockResolvedValue(null),
   findTicket: jest.fn(async (id) => mockTickets.find((t) => t.ticketId === id) ?? null),
@@ -58,6 +58,8 @@ const NOTES = [
   ['!Note known problem', 'known problem'], ['!INTERNAL known problem', 'known problem'],
   ['!note\nknown\nproblem', 'known\nproblem'], ['!note\tknown problem', 'known problem'],
   ['!note\u00a0known problem', 'known problem'], ['!note', ''], ['!Internal', ''], ['!note \n', ''],
+  ['!note: known problem', 'known problem'], ['!Note:known problem', 'known problem'], ['!note, known problem', 'known problem'],
+  ['!internal: known problem', 'known problem'], ['!note:', ''],
 ];
 const HEADER = 'Ticket #T000005 from Cara Language: en';
 const replyTo = (chat: any, original: Record<string, unknown>) => ({
@@ -129,7 +131,7 @@ describe.each([['staff chat', -100], ['category group', -200]])('staff files in 
     expect((db.addInternalNote as jest.Mock).mock.calls).toEqual(note ? [[5, '11', note]] : []);
   });
 
-  it.each(['!notes are here', 'see !note', '!noted'])('sends %j, which is no note', async (text) => {
+  it.each(['!notes are here', 'see !note', '!noted', '!notes: see below'])('sends %j, which is no note', async (text) => {
     const sent = await receive(bot, message(ann, chat, { ...PHOTO, caption: text, ...replyTo(chat, { text: HEADER }) }));
     expect(to(sent, 77).map((c) => c.payload.caption)).toEqual([text]);
   });
@@ -192,6 +194,13 @@ describe('files of a user who picked a category', () => {
     await pick('Orders');
     const sent = await receive(bot, message(dan, chat, PHOTO));
     expect((to(sent, -200)[0].payload.reply_markup.inline_keyboard ?? []).length).toBe(buttons);
+  });
+
+  it.each(['!note my order is late', '!note: my order is late', '!internal: help'])('treats the text %j of a user like any other', async (text) => {
+    await pick('Orders');
+    const sent = [...await receive(bot, message(dan, chat, { text })), ...await receive(bot, message(dan, chat, { ...PHOTO, caption: text }))];
+    for (const id of [-100, -200]) expect(to(sent, id).filter((c) => (c.payload.text ?? c.payload.caption).includes(text))).toHaveLength(2);
+    expect(db.addInternalNote).not.toHaveBeenCalled();
   });
 
   it('sends the file once when the category group is the staff chat', async () => {

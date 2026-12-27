@@ -59,6 +59,12 @@ export async function receive(bot: any, update: Record<string, unknown>): Promis
 export const message = (from: any, chat: any, content: Record<string, unknown>) => ({
   message: { message_id: updateId, date: 1700000000, from, chat, ...content },
 });
-export const press = (from: any, chat: any, data: string) => ({
-  callback_query: { id: String(updateId), chat_instance: '1', from, data, message: { message_id: 5, date: 1700000000, chat } },
+/** A press on a button; `onMessage` is what the button of the message really carries, if Telegram tells. */
+export const press = (from: any, chat: any, data: string, onMessage?: string) => ({
+  callback_query: { id: String(updateId), chat_instance: '1', from, data,
+    message: {
+      message_id: 5, date: 1700000000, chat,
+      ...(onMessage && { reply_markup: { inline_keyboard: [[{ text: 'Reply', callback_data: onMessage }]] } }),
+    },
+  },
 });

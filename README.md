@@ -26,7 +26,7 @@ When a user sends a message to the support bot it creates a ticket which is forw
 If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives. A caption that gets too long with the ticket header follows the file as a text message, and a text that gets too long is sent in several messages. If a message or file reaches neither the staff chat nor the category group, the user is told (`language.notDelivered`) instead of getting the confirmation message. Staff get `language.msg_sent` only when their answer arrived, otherwise `language.msg_not_sent`; the ticket then stays open, also with `auto_close_tickets`.
 
 **Ticketing**
-- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note (an album as a whole, whichever file has the caption)
+- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` (also `!note:`) is saved as an internal note (an album as a whole, whichever file has the caption)
 - [x] MongoDB-backed open/closed tickets, reopen, ban/unban, anti-spam
 - [x] Categories and sub-categories routed to different staff groups
 - [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies. "Reply in private" (`allow_private`) opens it in the private chat between the bot and the person who pressed the button: what they write or send there goes to the user until they press "End". The staff chat itself is not affected. The button works for staff of the ticket (members of the staff chat or of the group of its category) and, in private chats, for the customer and the staff member who write to each other. People who leave these groups can no longer use it
@@ -77,7 +77,7 @@ llm_knowledge: >
     A: Web, iOS, and Android.
 
 # optional
-llm_memory_depth: 10          # previous messages of the ticket sent as context (0 = off)
+llm_memory_depth: 10          # messages kept per ticket, for the AI and /ticket (0 = store none)
 auto_triage: false            # classify new tickets (category, priority, summary, sentiment)
 sentiment_alert_threshold: 2  # alert staff when sentiment score <= this (1-5)
 translate_enabled: false      # translate staff replies to translate_target_language
@@ -90,9 +90,9 @@ translate_enabled: false      # translate staff replies to translate_target_lang
 Staff commands (used in the staff group, mostly as a reply to a ticket):
 
 - `/open` – list open tickets · `/close` – close a ticket · `/reopen` – reopen it · `/clear` – close all tickets
-- `/ban` / `/unban` – block or unblock a user
+- `/ban` / `/unban` – block or unblock a user (reply to the same ticket message, in the staff chat or the group of the category)
 - `/assign <telegram_id>` / `/unassign`, `/priority low|normal|high|urgent`, `/tag <tag>` / `/untag <tag>`, `/mute` / `/unmute`
-- `/note <text>` and `/notes` – internal notes (or start a reply or the caption of a file with `!note` or `!internal`, in upper or lower case)
+- `/note <text>` and `/notes` – internal notes (or start a reply or the caption of a file with `!note` or `!internal`, in upper or lower case, also with a colon or comma)
 - `/templates` – list canned responses, `/<key>` – send one as a reply
 - `/ticket <id>` – ticket details and last messages · `/broadcast <text>` – message every user (needs `allow_broadcast`)
 - `/ref <code>` – look up a ticket by the reference code a user quoted (needs `ticket_ref_codes`)

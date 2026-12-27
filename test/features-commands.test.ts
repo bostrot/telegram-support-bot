@@ -35,7 +35,7 @@ jest.mock('../src/db', () => ({
   ]),
   closeAll: jest.fn(),
   reopen: jest.fn(),
-  addTicketMessage: jest.fn(),
+  touch: jest.fn(), addTicketMessage: jest.fn(),
 }));
 
 jest.mock('../src/webhooks', () => ({

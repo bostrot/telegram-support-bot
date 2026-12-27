@@ -23,7 +23,7 @@ import * as db from '../src/db';
 jest.mock('../src/cache');
 jest.mock('../src/middleware');
 jest.mock('../src/db', () => ({
-    addTicketMessage: jest.fn().mockResolvedValue(undefined),
+    touch: jest.fn(), addTicketMessage: jest.fn().mockResolvedValue(undefined),
     recordAnalyticsEvent: jest.fn().mockResolvedValue(undefined),
     setFirstResponseAt: jest.fn().mockResolvedValue(undefined),
     setClosedAt: jest.fn().mockResolvedValue(undefined),

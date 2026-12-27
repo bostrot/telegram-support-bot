@@ -25,7 +25,7 @@ jest.mock('../src/cache', () => {
 jest.mock('../src/db', () => ({
   checkBan: jest.fn(), addInternalNote: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
   getTicketById: jest.fn(), findTicket: jest.fn(), getTicketByUserId: jest.fn(), getTicketByInternalId: jest.fn(),
-  addPrivateStaff: jest.fn(), addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
+  addPrivateStaff: jest.fn(), touch: jest.fn(), addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
 }));
 
 import * as db from '../src/db';
@@ -366,6 +366,13 @@ describe('who may use a "Reply private" button', () => {
     expect(await reaches(customer, privateChat(77), '12---Ben---Sales---5')).toEqual(['12']);
     expect(await reaches(ben, privateChat(12), BUTTON)).toEqual(['77']);
     expect(await reaches(ann, privateChat(11), OLD_BUTTON)).toEqual(['77']);
+  });
+
+  it('takes only a button that the message has', async () => {
+    const old = '12---Ben---Sales---5';
+    const refused = await receive(bot, press(customer, privateChat(77), old, 'private:11:5'));
+    expect(popup(refused)).toEqual(REFUSED);
+    expect(popup(await receive(bot, press(customer, privateChat(77), old, old))).text).toBe('Instructions sent!');
   });
 
   it.each(['private:77:99', '77---Cara---Sales---99', '77---Cara---undefined---undefined', '77---x', 'private:77:x', 'private:77', 'zzz'])(
