@@ -213,10 +213,10 @@ export interface Language {
 
 export interface Category {
   name: string;
-  msg: string;
-  tag: string;
+  msg?: string;
+  tag?: string;
   group_id: string;
-  subgroups: {
+  subgroups?: {
     name: string;
     group_id: string;
   }[];
