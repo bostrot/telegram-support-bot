@@ -27,6 +27,7 @@ jest.mock('../src/cache', () => {
 jest.mock('../src/db', () => ({
   checkBan: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
   getTicketById: jest.fn().mockResolvedValue({ ticketId: 5, userid: '77', name: 'Cara', messenger: 'telegram', status: 'open' }),
+  findTicket: jest.fn().mockResolvedValue({ ticketId: 5, userid: '77', name: 'Cara', messenger: 'telegram', status: 'open' }),
   getTicketByUserId: jest.fn(async (id) => ({ ticketId: 5, userid: String(id), name: 'Cara', messenger: 'telegram', status: 'open' })),
   addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(),
 }));
