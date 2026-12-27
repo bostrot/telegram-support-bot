@@ -157,6 +157,12 @@ There are some breaking changes in the new versions. Please read the following i
 <details>
 <summary>click here to show</summary>
 
+### Upgrading from v7.0.0 or older
+
+- Messages, internal notes and statistics are now stored separately for each bot, also when several bots use one database. There is nothing to set.
+- A bot that has the database to itself keeps its history. If several bots share it, or the bot cannot tell, the messages, notes and statistics from before the update stay in the database but are no longer used. Tickets and bans are not affected.
+- As before, a new `bot_token` or `owner_id` starts with an empty ticket history.
+
 ### Upgrading from v6.4.0 or older
 
 - Category groups are limited to their own tickets. Before, their members could use commands such as `/ticket`, `/close` and `/ban` on tickets of other categories, and `/clear` and `/broadcast` for everything. Now they can only do so in the main staff chat (`staffchat_id`). Add people who need every ticket to that chat.

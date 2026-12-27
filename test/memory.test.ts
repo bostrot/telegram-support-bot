@@ -17,6 +17,7 @@ jest.mock('mongoose', () => {
       then: (done: any, failed: any) => Promise.resolve(one ? docs[0] ?? null : docs).then(done, failed),
     });
     return class {
+      static collection = { name };
       _id = {};
       timestamp = new Date(++mockClock);
       constructor(fields: any) { Object.assign(this, fields); }

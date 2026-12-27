@@ -72,8 +72,20 @@ type LooseFilter = mongoose.QueryFilter<any>;
 export { Supportee };
 
 // --- New collections for team collaboration & analytics ---
+//
+// Unlike the tickets, all bots that use the same database share these collections, and every
+// bot numbers its tickets from 1. So each record names its bot, and every query must too.
+
+/**
+ * What records of this bot carry in `bot`: the name of its ticket collection, because ticket
+ * numbers are unique exactly there. A new token (or owner_id) starts a new ticket collection,
+ * whose numbers begin at 1 again, so the records of the old one must not match either.
+ */
+const thisBot = (): string => Supportee.collection.name;
 
 export interface ITicketMessage extends mongoose.Document {
+  /** See `thisBot`; unset in records of version 7.0.0 and earlier. */
+  bot: string;
   ticketId: number;
   sender: 'user' | 'staff' | 'ai';
   sender_id: string;
@@ -84,6 +96,7 @@ export interface ITicketMessage extends mongoose.Document {
 }
 
 const TicketMessageSchema = new mongoose.Schema<ITicketMessage>({
+  bot: { type: String, required: true },
   ticketId: { type: Number, required: true },
   sender: { type: String, enum: ['user', 'staff', 'ai'], required: true },
   sender_id: { type: String, default: '' },
@@ -95,6 +108,7 @@ const TicketMessageSchema = new mongoose.Schema<ITicketMessage>({
 const TicketMessage = mongoose.model('TicketMessage', TicketMessageSchema);
 
 export interface IAnalyticsEvent extends mongoose.Document {
+  bot: string;
   type: string;
   ticketId: number;
   timestamp: Date;
@@ -103,6 +117,7 @@ export interface IAnalyticsEvent extends mongoose.Document {
 }
 
 const AnalyticsEventSchema = new mongoose.Schema<IAnalyticsEvent>({
+  bot: { type: String, required: true },
   type: { type: String, required: true },
   ticketId: { type: Number, required: true },
   timestamp: { type: Date, default: Date.now },
@@ -116,6 +131,7 @@ AnalyticsEventSchema.index({ ticketId: 1, timestamp: -1 });
 const AnalyticsEvent = mongoose.model('AnalyticsEvent', AnalyticsEventSchema);
 
 export interface IInternalNote extends mongoose.Document {
+  bot: string;
   ticketId: number;
   author_id: string;
   text: string;
@@ -123,6 +139,7 @@ export interface IInternalNote extends mongoose.Document {
 }
 
 const InternalNoteSchema = new mongoose.Schema<IInternalNote>({
+  bot: { type: String, required: true },
   ticketId: { type: Number, required: true },
   author_id: { type: String, required: true },
   text: { type: String, required: true },
@@ -145,7 +162,56 @@ export async function connect() {
     serverSelectionTimeoutMS: 5000,
   });
 
+  await claimOldRecords();
   return connection;
+}
+
+/** What the shared collections have in common. */
+interface OwnedRecord {
+  bot: string;
+  ticketId: number;
+}
+
+/**
+ * Whether records that name no bot can only be from this one: no other bot has tickets in
+ * the database, this one has given out all their ticket numbers, and everybody who wrote one
+ * of the messages is its user. The last two notice a bot whose tickets were deleted.
+ */
+async function isOnlyBot(models: Array<mongoose.Model<OwnedRecord>>): Promise<boolean> {
+  const ticketCollections = await mongoose.connection.db!
+    .listCollections({ name: /^bot_/ }, { nameOnly: true })
+    .toArray();
+  if (ticketCollections.some(({ name }) => name !== thisBot())) return false;
+  const newest = await Supportee.findOne().sort({ ticketId: -1 }).select('ticketId');
+  const unknown = { bot: null, ticketId: { $gt: newest?.ticketId ?? 0 } };
+  const foreign = await Promise.all(models.map((model) => model.exists(unknown)));
+  if (foreign.some(Boolean)) return false;
+  const [writers, users] = await Promise.all([
+    TicketMessage.distinct('sender_id', { bot: null, sender: 'user' }),
+    Supportee.distinct('userid'),
+  ]);
+  const known = new Set(users.map(String));
+  return writers.every((writer) => known.has(String(writer)));
+}
+
+/**
+ * Up to version 7.0.0 records did not name their bot. A bot that has the database to itself
+ * takes them over. Otherwise they stay as they are, and no query finds them.
+ */
+export async function claimOldRecords(): Promise<void> {
+  try {
+    const models = [TicketMessage, AnalyticsEvent, InternalNote] as unknown as Array<mongoose.Model<OwnedRecord>>;
+    const old = await Promise.all(models.map((model) => model.exists({ bot: null })));
+    if (!old.some(Boolean)) return;
+    if (!await isOnlyBot(models)) {
+      log.info('Messages, notes and statistics from version 7.0.0 or earlier are not used, because they may ' +
+        'belong to another bot in this database. They were not deleted.');
+      return;
+    }
+    for (const model of models) await model.updateMany({ bot: null }, { $set: { bot: thisBot() } });
+  } catch (err) {
+    log.error('Could not check the records of earlier versions, so they are not used:', err);
+  }
 }
 
 /** Methods **/
@@ -416,9 +482,9 @@ export async function addTicketMessage(
   await touch(ticketId);
   try {
     const depth = memoryDepth();
-    if (depth > 0) await new TicketMessage({ ticketId, sender, sender_id: senderId, text, album }).save();
+    if (depth > 0) await new TicketMessage({ bot: thisBot(), ticketId, sender, sender_id: senderId, text, album }).save();
     // Keep only last N messages per ticket; when the memory was turned off, none
-    const excess = await TicketMessage.find({ ticketId })
+    const excess = await TicketMessage.find({ bot: thisBot(), ticketId })
       .sort({ timestamp: -1 })
       .skip(depth);
     if (excess.length > 0) {
@@ -446,7 +512,7 @@ export async function addAlbumMessage(
 ): Promise<void> {
   if (memoryDepth() <= 0) return addTicketMessage(ticketId, 'user', senderId, file);
   try {
-    const entry = await TicketMessage.findOne({ ticketId, album });
+    const entry = await TicketMessage.findOne({ bot: thisBot(), ticketId, album });
     if (!entry) {
       await addTicketMessage(ticketId, 'user', senderId, `${file} ${caption}`.trim(), album);
     } else {
@@ -468,7 +534,7 @@ export async function getConversationHistory(
   // MongoDB takes a limit of 0 for no limit
   if (limit <= 0) return [];
   try {
-    return await TicketMessage.find({ ticketId })
+    return await TicketMessage.find({ bot: thisBot(), ticketId })
       .sort({ timestamp: -1 })
       .limit(limit)
       .lean<ITicketMessage[]>();
@@ -487,7 +553,7 @@ export async function recordAnalyticsEvent(
   metadata: Record<string, any> = {},
 ): Promise<void> {
   try {
-    const event = new AnalyticsEvent({ type, ticketId, agent_id: agentId, metadata });
+    const event = new AnalyticsEvent({ bot: thisBot(), type, ticketId, agent_id: agentId, metadata });
     await event.save();
   } catch (err) {
     log.error('DB recordAnalyticsEvent error:', err);
@@ -499,7 +565,7 @@ export async function recordAnalyticsEvent(
  */
 export async function isNewTicket(ticketId: number): Promise<boolean> {
   try {
-    const last = await AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'ticket_closed'] } })
+    const last = await AnalyticsEvent.findOne({ bot: thisBot(), ticketId, type: { $in: ['ticket_created', 'ticket_closed'] } })
       .sort({ timestamp: -1, _id: -1 });
     return last?.type !== 'ticket_created';
   } catch (err) {
@@ -515,8 +581,8 @@ export async function isNewTicket(ticketId: number): Promise<boolean> {
 export async function getLastActivity({ ticketId, last_activity_at: noted }: ISupportee): Promise<Date | null> {
   const newest = { timestamp: -1 } as const;
   const [message, event] = await Promise.all([
-    TicketMessage.findOne({ ticketId }).sort(newest),
-    AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'staff_reply'] } }).sort(newest),
+    TicketMessage.findOne({ bot: thisBot(), ticketId }).sort(newest),
+    AnalyticsEvent.findOne({ bot: thisBot(), ticketId, type: { $in: ['ticket_created', 'staff_reply'] } }).sort(newest),
   ]);
   const latest = Math.max(noted?.getTime() ?? 0, message?.timestamp.getTime() ?? 0, event?.timestamp.getTime() ?? 0);
   return latest > 0 ? new Date(latest) : null;
@@ -528,7 +594,7 @@ export async function getAnalyticsEvents(
   endDate?: Date,
 ): Promise<IAnalyticsEvent[]> {
   try {
-    const query: Record<string, any> = {};
+    const query: Record<string, any> = { bot: thisBot() };
     if (type) query.type = type;
     if (startDate || endDate) {
       query.timestamp = {};
@@ -553,7 +619,7 @@ export async function addInternalNote(
 ): Promise<void> {
   await touch(ticketId);
   try {
-    const note = new InternalNote({ ticketId, author_id: authorId, text });
+    const note = new InternalNote({ bot: thisBot(), ticketId, author_id: authorId, text });
     await note.save();
   } catch (err) {
     log.error('DB addInternalNote error:', err);
@@ -564,7 +630,7 @@ export async function getInternalNotes(
   ticketId: number,
 ): Promise<IInternalNote[]> {
   try {
-    return await InternalNote.find({ ticketId })
+    return await InternalNote.find({ bot: thisBot(), ticketId })
       .sort({ timestamp: -1 })
       .lean<IInternalNote[]>();
   } catch (err) {
@@ -714,7 +780,3 @@ export async function recordCSAT(
 ): Promise<void> {
   await recordAnalyticsEvent('csat.rated', ticketId, null, { rating, comment });
 }
-
-// --- Export models for use in other modules ---
-
-export { TicketMessage, AnalyticsEvent, InternalNote };
