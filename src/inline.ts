@@ -1,6 +1,7 @@
 import { Context, Messenger, ModeData } from './interfaces';
 import TelegramAddon from './addons/telegram';
 import cache from './cache';
+import * as db from './db';
 import * as middleware from './middleware';
 import * as team from './team';
 import * as log from './logger'
@@ -123,6 +124,27 @@ function initInline(bot: TelegramAddon) {
   return keys;
 }
 
+/** Reads what a "Reply Private" button carries. */
+function parsePrivateButton(data: string): { userid: string; ticketid: string; name?: string } | null {
+  const ids = data.match(/^private:(.+):(\d+)$/);
+  if (ids) return { userid: ids[1], ticketid: ids[2] };
+  // Buttons from before also had the name, which may contain the separator, and the category
+  const parts = data.split('---');
+  if (parts.length < 4) return null;
+  return { userid: parts[0], ticketid: parts[parts.length - 1], name: parts.slice(1, -2).join('---') };
+}
+
+/** Asks Telegram for the first name of a person. */
+async function firstName(userId: string): Promise<string> {
+  try {
+    const chat = await TelegramAddon.getInstance().bot.api.getChat(userId);
+    return chat.first_name ?? '';
+  } catch (err) {
+    log.error('Could not look up a name:', err instanceof Error ? err.message : err);
+    return '';
+  }
+}
+
 /**
  * Handles callback queries (assignment, private chat, CSAT).
  */
@@ -169,15 +191,21 @@ async function callbackQuery(ctx: Context) {
     return;
   }
 
-  // Extract parts from callback data.
-  const [id, name, category, ticketid] = data.split('---');
+  const button = parsePrivateButton(data);
+  if (!button) {
+    await ctx.answerCbQuery();
+    return;
+  }
+  const { userid, ticketid } = button;
+  const ticket = await db.findTicket(Number(ticketid));
+  const ownName = String(ticket?.userid) === userid ? ticket?.name : null;
 
   ctx.session.mode = 'private_reply';
   ctx.session.modeData = {
     ticketid,
-    userid: id,
-    name,
-    category,
+    userid,
+    name: ownName || button.name || await firstName(userid),
+    category: ticket?.category ?? '',
   };
 
   const messageText =

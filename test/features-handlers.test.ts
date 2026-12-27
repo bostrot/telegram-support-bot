@@ -15,6 +15,8 @@ jest.mock('../src/middleware', () => ({
   sendMessage: mockSendMessage,
   strictEscape: jest.fn((str: string) => str),
   buildInlineKeyboard: jest.fn().mockReturnValue({}),
+  privateButton: jest.fn((userId, ticketId) => `private:${userId}:${ticketId}`),
+  isWebVisitor: jest.fn().mockReturnValue(false),
 }));
 
 jest.mock('../src/db', () => ({

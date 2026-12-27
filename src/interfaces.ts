@@ -148,6 +148,8 @@ export interface Language {
   from: string;
   language: string;
   msg_sent: string;
+  /** Tells the sender of an answer that it did not arrive. */
+  msg_not_sent: string;
   /** Tells users that their message or file did not reach staff. */
   notDelivered: string;
   file_sent: string;
@@ -342,6 +344,7 @@ export interface SocketEmit {
 
 export interface SocketTo {
   to(roomId: string): SocketEmit;
+  sockets?: { adapter: { rooms: Map<string, unknown> } };
 }
 
 export interface Cache {

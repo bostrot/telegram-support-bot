@@ -10,6 +10,7 @@ import * as triage from './triage';
 import * as workflows from './workflows';
 import { userRefCodeLine } from './refcode';
 import { countMessage } from './spam';
+import { sendLongText } from './longtext';
 import { categoryGroup } from './categorygroup';
 import { announce, countForStatistics, remember } from './usermessage';
 
@@ -21,12 +22,14 @@ const TIME_BETWEEN_CONFIRMATION_MESSAGES = 86400000; // 24 hours
  * @param ticket - Ticket object with a toString() method.
  * @param ctx - Bot context.
  * @param autoReplyInfo - Optional auto-reply info to append.
+ * @param text - The part of the message to show, by default all of it.
  * @returns The formatted ticket message.
  */
 function formatMessageAsTicket(
   ticket: { toString: () => string },
   ctx: Context,
   autoReplyInfo?: any,
+  text: string = ctx.message.text,
 ): string {
   const { config } = cache;
   const userId = ctx.message.from.id;
@@ -60,7 +63,7 @@ function formatMessageAsTicket(
   return `${priorityPrefix}${config.language.ticket} #T${ticket
     .toString()
     .padStart(6, '0')} ${config.language.from} ${name} ${config.language.language}: ${ctx.message.from.language_code} ${ctx.session.groupTag}\n\n${assignPrefix}${tagsPrefix}${esc(
-      ctx.message.text,
+      text,
     )}\n\n${autoReplyInfo ? `*${autoReplyInfo}*` : ''}`;
 }
 
@@ -248,7 +251,7 @@ async function processTicket(
   const groupOptions = config.allow_private
     ? {
       parse_mode: 'none',
-      reply_markup: buildInlineKeyboard(ctx.from.id, ctx.message.from.first_name, ctx.session.groupCategory, ticket.ticketId),
+      reply_markup: buildInlineKeyboard(ctx.message.from.id, ticket.ticketId),
     }
     : { parse_mode: config.parse_mode };
   const { delivered, messageId } = await sendToStaff(ticket, ctx, autoReplyInfo, groupOptions);
@@ -284,13 +287,14 @@ async function sendToStaff(
   ticket: ISupportee,
   ctx: Context,
   autoReplyInfo?: string,
-  groupOptions?: object,
+  groupOptions?: Record<string, unknown>,
 ): Promise<{ delivered: boolean; messageId: string | null }> {
   const { config } = cache;
-  const text = formatMessageAsTicket(ticket.ticketId, ctx, autoReplyInfo);
+  // Every part of a long text has the header, so staff can reply to any of them
+  const format = (part: string) => formatMessageAsTicket(ticket.ticketId, ctx, autoReplyInfo, part);
   // Telegram fails with an error, the other messengers answer null
-  const send = (chatId: string | number, messenger: string, options?: object) =>
-    sendMessage(chatId, messenger, text, ...(options ? [options] : [])).catch((err) => {
+  const send = (chatId: string | number, messenger: string, options?: Record<string, unknown>) =>
+    sendLongText(chatId, messenger, ctx.message.text, format, options).catch((err) => {
       log.error('Could not send a message to staff:', err);
       return null;
     });
@@ -301,7 +305,7 @@ async function sendToStaff(
   ]);
   const delivered = messageId !== null || groupMessageId !== null;
   if (!delivered) {
-    sendMessage(ctx.chat.id, ctx.messenger, config.language.notDelivered, {}).catch(log.error);
+    reply(ctx, config.language.notDelivered, {}).catch(log.error);
   }
   return { delivered, messageId };
 }

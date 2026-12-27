@@ -9,6 +9,7 @@ import * as analytics from './analytics';
 import * as team from './team';
 import { isTrustedReply, mayHandle } from './staffgroup';
 import { resetSpamLimit } from './spam';
+import { Position, sendLongText } from './longtext';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -17,21 +18,23 @@ const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, 
  *
  * @param name - The name to include in the message.
  * @param message - The message object.
+ * @param position - Of a split text, only the first part has the greeting and the last one the regards.
  * @returns The formatted ticket message.
  */
 function ticketMsg(
   name: string,
   message: { text: any; from: { first_name: any } },
+  { first, last }: Position = { first: true, last: true },
 ): string {
   const esc = middleware.strictEscape;
   const { config } = cache;
   if (config.clean_replies) {
     return esc(message.text);
   }
-  if (config.anonymous_replies) {
-    return `${config.language.dear} ${esc(name)},\n\n${esc(message.text)}\n\n${config.language.regards}\n${config.language.regardsGroup}`;
-  }
-  return `${config.language.dear} ${esc(name)},\n\n${esc(message.text)}\n\n${config.language.regards}\n${esc(message.from.first_name)}`;
+  const greeting = first ? `${config.language.dear}${name ? ` ${esc(name)}` : ''},\n\n` : '';
+  if (!last) return `${greeting}${esc(message.text)}`;
+  const sender = config.anonymous_replies ? config.language.regardsGroup : esc(message.from.first_name);
+  return `${greeting}${esc(message.text)}\n\n${config.language.regards}\n${sender}`;
 }
 
 /**
@@ -61,12 +64,13 @@ async function privateReply(ctx: Context, msg: any = {}) {
     return;
   }
 
-  const { session, messenger, from, message, chat } = ctx;
+  const { session, messenger, from, chat } = ctx;
   const { modeData } = session;
-  middleware.sendMessage(
+  const sent = await sendLongText(
     modeData.userid,
     messenger,
-    ticketMsg(`${modeData.name}`, msg),
+    msg.text,
+    (part, position) => ticketMsg(modeData.name ?? '', { ...msg, text: part }, position),
     {
       parse_mode: cache.config.parse_mode,
       reply_markup: cache.config.direct_reply
@@ -76,11 +80,18 @@ async function privateReply(ctx: Context, msg: any = {}) {
             [{ text: cache.config.language.replyPrivate, url: `https://t.me/${from.username}` }],
           ],
         }
-        : middleware.buildInlineKeyboard(from.id, message.from.first_name, modeData.category, modeData.ticketid),
+        : middleware.buildInlineKeyboard(from.id, modeData.ticketid),
     },
-  ).catch(log.error);
-  // Send confirmation message
-  middleware.sendMessage(chat.id, messenger, cache.config.language.msg_sent, {}).catch(log.error);
+  ).catch(notSent);
+  // Tell the sender the result
+  const { msg_sent: done, msg_not_sent: failed } = cache.config.language;
+  middleware.sendMessage(chat.id, messenger, sent === null ? failed : done, {}).catch(log.error);
+}
+
+/** Telegram fails with an error, the other messengers answer null. */
+function notSent(err: unknown): null {
+  log.error('Could not send a message:', err);
+  return null;
 }
 
 /**
@@ -158,8 +169,8 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
   if (!parent) return;
   const esc = middleware.strictEscape;
   const { language, staffchat_type } = cache.config;
-  const text = `${language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')} ${language.acceptedBy} ${esc(ctx.message.from.first_name)}:\n\n${esc(staffMessage)}`;
-  await middleware.sendMessage(parent.group_id, staffchat_type, text).catch(log.error);
+  const header = `${language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')} ${language.acceptedBy} ${esc(ctx.message.from.first_name)}:`;
+  await sendLongText(parent.group_id, staffchat_type, staffMessage, (part) => `${header}\n\n${esc(part)}`).catch(log.error);
 }
 
 /**
@@ -243,6 +254,29 @@ async function chat(ctx: Context) {
     return;
   }
 
+  // Apply translation if enabled
+  const isWeb = middleware.isWebVisitor(ticket.userid, ticket.messenger);
+  let answer = staffMessage;
+  if (cache.config.translate_enabled && !isWeb) {
+    answer = await import('./addons/llm.js').then(m => m.translateText(staffMessage)) || staffMessage;
+  }
+  const sent = await sendLongText(
+    ticket.userid,
+    ticket.messenger,
+    answer,
+    (part, position) => ticketMsg(name, { text: part, from: ctx.message.from }, position),
+  ).catch(notSent);
+
+  const { language, staffchat_type: staffchatType } = cache.config;
+  const esc = middleware.strictEscape;
+  if (sent === null) {
+    // The user still waits for an answer: the ticket stays open and unanswered
+    const paddedId = ticketId.toString().padStart(6, '0');
+    const reason = isWeb ? 'Web chat already closed.' : esc(language.msg_not_sent);
+    middleware.sendMessage(ctx.chat.id, staffchatType, `${language.ticket} #T${paddedId}: ${reason}`).catch(log.error);
+    return;
+  }
+
   // Mark ticket as no longer active
   cache.ticketStatus[ticketId] = false;
 
@@ -255,37 +289,7 @@ async function chat(ctx: Context) {
   const senderId = ctx.from.id.toString();
   await db.addTicketMessage(ticketId, 'staff', senderId, staffMessage);
 
-  // Reply to web users differently
-  if (ticket.userid.includes('WEB')) {
-    try {
-      const socketId = ticket.userid.split('WEB')[1];
-      cache.io.to(socketId).emit('chat_staff', ticketMsg(name, ctx.message));
-    } catch (e) {
-      middleware.sendMessage(
-        ctx.chat.id,
-        ticket.messenger,
-        `Web chat already closed.`,
-      ).catch(log.error);
-      log.error(e);
-    }
-  } else {
-    // Apply translation if enabled
-    let replyContent = ticketMsg(name, ctx.message);
-    if (cache.config.translate_enabled) {
-      const translated = await import('./addons/llm.js').then(m => m.translateText(staffMessage));
-      if (translated) {
-        replyContent = ticketMsg(name, { text: translated, from: ctx.message.from });
-      }
-    }
-    middleware.sendMessage(ticket.userid, ticket.messenger, replyContent).catch(log.error);
-  }
-
-  const esc = middleware.strictEscape;
-  middleware.sendMessage(
-    ctx.chat.id,
-    cache.config.staffchat_type,
-    `${cache.config.language.msg_sent} ${esc(name)}`,
-  ).catch(log.error);
+  middleware.sendMessage(ctx.chat.id, staffchatType, `${language.msg_sent} ${esc(name)}`).catch(log.error);
   log.info(`Answer to #T${ticketId}`);
   resetSpamLimit(ticket.userid);
 

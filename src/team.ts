@@ -3,6 +3,7 @@ import cache from './cache';
 import * as db from './db';
 import * as middleware from './middleware';
 import * as log from './logger'
+import { sendLongText } from './longtext';
 
 /**
  * Initializes staff member cache from config on startup.
@@ -146,10 +147,11 @@ export async function addInternalNoteCommand(ctx: Context, ticketId: number, tex
 
     // Show note in staff chat
     const esc = middleware.strictEscape;
-    middleware.sendMessage(
+    sendLongText(
         cache.config.staffchat_id,
         cache.config.staffchat_type,
-        `📝 ${cache.config.language.internalNote} #T${ticketId.toString().padStart(6, '0')} (${cache.config.language.noteAddedBy} ${esc(ctx.message?.from?.first_name || 'staff')}):\n${esc(text)}`,
+        text,
+        (part) => `📝 ${cache.config.language.internalNote} #T${ticketId.toString().padStart(6, '0')} (${cache.config.language.noteAddedBy} ${esc(ctx.message?.from?.first_name || 'staff')}):\n${esc(part)}`,
         { parse_mode: cache.config.parse_mode },
     ).catch(log.error);
 

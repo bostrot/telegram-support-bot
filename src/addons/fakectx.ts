@@ -78,6 +78,7 @@ export function webContext(socketId: string, session: SessionData, text: string)
   return {
     ...fakectx,
     session,
+    chat: {...fakectx.chat, id},
     message: {
       ...fakectx.message,
       from: {...fakectx.message.from, id},

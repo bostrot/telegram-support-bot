@@ -1,6 +1,6 @@
 import * as db from './db';
 import cache from './cache';
-import { buildInlineKeyboard, reply, sendMessage, strictEscape } from './middleware';
+import { buildInlineKeyboard, privateButton, reply, sendMessage, strictEscape } from './middleware';
 import * as staff from './staff';
 import * as team from './team';
 import { Addon, Context, Messenger, ModeData } from './interfaces';
@@ -10,6 +10,7 @@ import { oneAtATime } from './queue';
 import { recordFile } from './usermessage';
 import { countMessage, resetSpamLimit } from './spam';
 import { collectAlbum } from './album';
+import { MAX_TEXT, splitText } from './longtext';
 import { categoryGroup } from './categorygroup';
 
 /**
@@ -21,7 +22,7 @@ import { categoryGroup } from './categorygroup';
 const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> } => {
   const { config } = cache;
   const { language, direct_reply: directReply } = config;
-  const { from, message, session } = ctx;
+  const { from, session } = ctx;
   const { modeData } = session;
   return {
     html: '',
@@ -34,7 +35,7 @@ const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array
           }
           : {
             text: language.replyPrivate,
-            callback_data: `${from.id}---${message.from.first_name}---${modeData.category}---${modeData.ticketid}`,
+            callback_data: privateButton(from.id, modeData.ticketid),
           },
       ],
     ],
@@ -67,24 +68,8 @@ interface Caption {
   text: string;
 }
 
-// Limits of Telegram
+// Limit of Telegram
 const MAX_CAPTION = 1024;
-const MAX_TEXT = 4096;
-
-/** Splits a text into parts of at most `size` characters, between words where possible. */
-function splitText(text: string, size: number): string[] {
-  const parts: string[] = [];
-  let rest = text;
-  while (rest.length > size) {
-    const space = Math.max(rest.lastIndexOf(' ', size), rest.lastIndexOf('\n', size));
-    let end = space > 0 ? space : size;
-    // Do not cut an emoji in half
-    if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
-    parts.push(rest.slice(0, end));
-    rest = rest.slice(end);
-  }
-  return [...parts, rest];
-}
 
 /**
  * Sends a file with its caption to a chat.
@@ -271,7 +256,7 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
     const group = categoryGroup(ctx);
     // Same buttons as for texts
     const buttons = config.allow_private
-      ? buildInlineKeyboard(ctx.from.id, message.from.first_name, session.groupCategory, ticketId)
+      ? buildInlineKeyboard(ctx.from.id, ticketId)
       : {};
     const [messageId, groupMessageId] = await Promise.all([
       sendFile(file, config.staffchat_id, config.staffchat_type, caption),
@@ -284,7 +269,7 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
   }
 
   if (!delivered) {
-    sendMessage(ctx.chat.id, ctx.messenger, config.language.notDelivered, {}).catch(log.error);
+    reply(ctx, config.language.notDelivered, {}).catch(log.error);
     return;
   }
 

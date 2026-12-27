@@ -41,7 +41,9 @@ const ann = person(11, 'Ann');
 const ben = person(12, 'Ben');
 const customer = person(77, 'Cara');
 const other = person(78, 'Olaf');
-const BUTTON = '77---Cara---Sales---5';
+const BUTTON = 'private:77:5';
+// As sent by earlier versions; people may still press it
+const OLD_BUTTON = '77---Cara --- C---Sales---5';
 const END = 'R';
 const photo = (caption?: string) => ({ photo: [{ file_id: 'photo-1', file_unique_id: 'u', width: 1, height: 1 }], caption });
 const popup = (sent: ApiCall[]) => {
@@ -145,8 +147,30 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   });
 
   it('passes on what a customer writes, also with !note', async () => {
-    await receive(bot, press(customer, privateChat(customer.id), '11---Ann---Sales---5'));
+    await receive(bot, press(customer, privateChat(customer.id), 'private:11:5'));
     expect(sentTo(await receive(bot, message(customer, privateChat(customer.id), { text: '!note hi' })), ann.id)).toHaveLength(1);
+  });
+
+  it.each([['new', BUTTON, 'Dear Cara C.'], ['old', OLD_BUTTON, 'Dear Cara C.']])('looks up the name for a %s button', async (_kind, button, greeting) => {
+    findTicket.mockResolvedValue({ ticketId: 5, userid: '77', messenger: 'telegram', status: 'open', name: 'Cara C.' });
+    await receive(bot, press(ann, chat, button));
+    const [answer] = sentTo(await receive(bot, message(ann, privateChat(ann.id), { text: 'hello' })), customer.id);
+    expect(answer.payload.text).toMatch(new RegExp(`^${greeting},`));
+    expect(answer.payload.reply_markup.inline_keyboard[0][0].callback_data).toBe('private:11:5');
+  });
+
+  it('keeps a name with the separator of an old button when the ticket has none', async () => {
+    await receive(bot, press(ann, chat, OLD_BUTTON));
+    const [answer] = sentTo(await receive(bot, message(ann, privateChat(ann.id), { text: 'hello' })), customer.id);
+    expect(answer.payload.text).toMatch(/^Dear Cara --- C,/);
+  });
+
+  it('says whether the answer arrived', async () => {
+    await receive(bot, press(ann, chat, BUTTON));
+    const write = async () => sentTo(await receive(bot, message(ann, privateChat(ann.id), { text: 'hello' })), ann.id).map((c) => c.payload.text);
+    expect(await write()).toEqual(['Message sent!']);
+    unreachable.add(String(customer.id));
+    expect(await write()).toEqual(['The message could not be sent.']);
   });
 
   it('stops when it is ended', async () => {
@@ -173,7 +197,7 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   });
 
   it('lets the customer answer in private, with their name on files', async () => {
-    await receive(bot, press(customer, privateChat(customer.id), '11---Ann---Sales---5'));
+    await receive(bot, press(customer, privateChat(customer.id), 'private:11:5'));
     expect(sentTo(await receive(bot, message(customer, privateChat(customer.id), { text: 'thanks' })), ann.id)).toHaveLength(1);
     const [file] = sentTo(await receive(bot, message(customer, privateChat(customer.id), photo('mine'))), ann.id);
     expect(file.payload.caption).toContain('Cara');
