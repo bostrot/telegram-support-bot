@@ -84,7 +84,8 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
     receiverId = ticket.userid;
     captionText = message.caption || '';
   }
-  if (session.modeData?.userid != null) {
+  // A new Telegram session has an empty userid: only an open private chat sets one
+  if (session.modeData?.userid) {
     receiverId = session.modeData.userid;
     isPrivate = true;
   }
