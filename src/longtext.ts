@@ -58,8 +58,7 @@ export async function sendLongText(
   let firstId: string | null = null;
   for (const [i, part] of parts.entries()) {
     const position = { first: i === 0, last: i === parts.length - 1 };
-    const { reply_markup: _buttons, ...withoutButtons } = extra ?? {};
-    const options = extra && !position.last ? withoutButtons : extra;
+    const options = extra && !position.last ? { ...extra, reply_markup: undefined } : extra;
     const id = await sendMessage(chatId, messenger, format(part, position), ...(options ? [options] : []));
     if (id === null) return null;
     firstId ??= id;
