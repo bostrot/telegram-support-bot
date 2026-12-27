@@ -550,8 +550,8 @@ describe('files between different messengers', () => {
     const sendPhoto = jest.fn().mockResolvedValue('901');
     await files.fileHandler('photo', { sendPhoto } as unknown as Addon, makeCtx({ messenger: Messenger.SIGNAL }));
     expect(sendPhoto).not.toHaveBeenCalled();
-    expect(mockSendMessage.mock.calls.map((call) => call.slice(0, 2))).toEqual([['42', 'signal']]);
-    expect(mockSendMessage.mock.calls[0][2]).toBe('Not delivered');
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockReply.mock.calls.map(([ctx, text]) => [ctx.chat.id, ctx.messenger, text])).toEqual([['42', 'signal', 'Not delivered']]);
   });
 
   it('does not pass a file of Telegram staff to a Signal user, and tells staff', async () => {
