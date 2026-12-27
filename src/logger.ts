@@ -36,15 +36,39 @@ function appendToFile(msg: string, level: 'info' | 'error'): void {
   }
 }
 
+/**
+ * Removes what an error message quotes from a user's message or from the database.
+ */
+function withoutQuotes(text: string): string {
+  return text
+    .replace(/(can't parse entities)[^\n]*/g, '$1')
+    .replace(/(dup key)[^\n]*/g, '$1')
+    .replace(/[\s\S]* (is not valid JSON)/, 'The text $1');
+}
+
+/**
+ * Makes a value fit for the log. Errors of the messengers carry the whole request, with
+ * chat ids, names, captions and access tokens, so only their message and stack are kept.
+ */
+function loggable(arg: unknown): unknown {
+  if (typeof arg === 'string') return withoutQuotes(arg);
+  if (!(arg instanceof Error)) return arg;
+  const { response, code } = arg as { response?: { status?: number }; code?: unknown };
+  const details = [response?.status, code].filter(Boolean).join(' ');
+  return withoutQuotes(arg.stack || String(arg)) + (details ? ` (${details})` : '');
+}
+
 /** Wraps fancy-log.info: always logs to stdout, writes to debug.log if level allows. */
-function info(...args: unknown[]): void {
+function info(...values: unknown[]): void {
+  const args = values.map(loggable);
   const msg = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
   appendToFile(msg, 'info');
   fancyLog.info.apply(null, args as [any]);
 }
 
 /** Wraps fancy-log.error: always logs to stdout, writes to debug.log if level allows. */
-function error(...args: unknown[]): void {
+function error(...values: unknown[]): void {
+  const args = values.map(loggable);
   const msg = args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' ');
   appendToFile(msg, 'error');
   fancyLog.error.apply(null, args as [any]);

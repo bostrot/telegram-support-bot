@@ -49,8 +49,13 @@ describe('sendMessage routing', () => {
   });
 
   it('emits web chat messages over the socket', async () => {
-    await expect(middleware.sendMessage('WEBabc', Messenger.WEB, 'hi')).resolves.toBeNull();
-    expect(emit).toHaveBeenCalledWith('chat_staff', 'hi');
+    // Tickets of visitors are stored with the messenger telegram
+    for (const messenger of [Messenger.WEB, Messenger.TELEGRAM]) {
+      emit.mockClear();
+      await expect(middleware.sendMessage('WEBabc', messenger, 'hi')).resolves.toBe('abc');
+      expect(emit).toHaveBeenCalledWith('chat_staff', 'hi');
+    }
+    expect(telegramSend).not.toHaveBeenCalled();
   });
 
   it('collapses repeated spaces', async () => {

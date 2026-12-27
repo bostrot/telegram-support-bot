@@ -13,6 +13,21 @@ export interface WebhookPayload {
 }
 
 /**
+ * Names a webhook in the log. Path, query and user name of its address may be secret, as
+ * with the webhooks of Slack or Discord, so only its place in the config and host are logged.
+ */
+function label(url: string, index: number): string {
+    const host = URL.canParse(url) ? new URL(url).host : 'invalid address';
+    return `webhook ${index + 1} (${host})`;
+}
+
+/** An error whose text does not repeat the address. */
+function withoutAddress(err: unknown, url: string): unknown {
+    if (err instanceof Error) err.stack = (err.stack ?? err.message).split(url).join('...');
+    return err;
+}
+
+/**
  * Sends a webhook event to all configured URLs that subscribe to the given event.
  */
 export async function sendWebhook(
@@ -34,7 +49,7 @@ export async function sendWebhook(
         metadata,
     };
 
-    for (const webhook of webhooks) {
+    for (const [index, webhook] of webhooks.entries()) {
         if (!webhook.events.includes(event as WebhookEvent)) continue;
 
         try {
@@ -57,9 +72,9 @@ export async function sendWebhook(
                 timeout: 5000,
             });
 
-            log.info(`Webhook sent to ${webhook.url} for event ${event}`);
+            log.info(`Sent ${event} to ${label(webhook.url, index)}`);
         } catch (err) {
-            log.error(`Webhook failed for ${webhook.url}:`, err);
+            log.error(`Could not send ${event} to ${label(webhook.url, index)}:`, withoutAddress(err, webhook.url));
         }
     }
 }

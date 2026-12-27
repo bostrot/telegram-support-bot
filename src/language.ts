@@ -16,6 +16,8 @@ export const defaultLanguage: Partial<Language> = {
   from: 'from',
   language: 'Language',
   msg_sent: 'Message sent!',
+  msg_not_sent: 'The message could not be sent.',
+  notDelivered: 'Your message could not be delivered. Please try again later.',
   file_sent: 'File sent!',
   file_not_sent: 'The file could not be sent to the user.',
   usr_with_ticket: 'User with ticket',

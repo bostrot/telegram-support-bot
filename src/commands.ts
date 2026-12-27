@@ -707,10 +707,10 @@ const broadcastCommand = async (ctx: Context): Promise<void> => {
       await middleware.sendMessage(user.userid, user.messenger, text, {});
       sent++;
     } catch (err) {
-      log.error(`Broadcast to ${user.userid} failed:`, err);
+      log.error('Broadcast to a user failed:', err);
     }
   }
-  log.info(`Broadcast by @${ctx.from.username ?? '-'} (${ctx.from.id}) reached ${sent}/${users.length} users`);
+  log.info(`Broadcast reached ${sent}/${users.length} users`);
   middleware.reply(ctx, `${language.broadcastSent} ${sent}/${users.length}`);
 };
 
