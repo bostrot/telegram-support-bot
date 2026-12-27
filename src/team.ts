@@ -138,6 +138,10 @@ export async function unmuteTicketCommand(ctx: Context, ticketId: number): Promi
  * Adds an internal note to a ticket (not forwarded to user).
  */
 export async function addInternalNoteCommand(ctx: Context, ticketId: number, text: string): Promise<void> {
+    if (!text) {
+        middleware.reply(ctx, 'The note is empty, so it was not saved. Nothing was sent to the user.');
+        return;
+    }
     await db.addInternalNote(ticketId, ctx.from.id.toString(), text);
 
     // Show note in staff chat

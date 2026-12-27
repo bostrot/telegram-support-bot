@@ -10,9 +10,13 @@ import * as workflows from './workflows';
 import { extractSupporteeId } from './staff';
 import * as webhooks from './webhooks';
 import { matchArg } from './match';
+import { resetSpamLimit } from './spam';
 import { encodeRefCode, parseRefCode } from './refcode';
+import { isMainStaffChat, isTrustedReply, mayHandle, ownCategories } from './staffgroup';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const MAIN_CHAT_ONLY = 'This command works only in the main staff chat.';
 
 /**
  * Extracts ticket ID from the reply text.
@@ -30,31 +34,40 @@ const extractTicketId = (replyText: string): string | undefined => {
  * Attempts to find a ticket from a replied message using multiple fallback strategies:
  * 1. Regex extraction of #T ID from text
  * 2. Extract supportee's Telegram ID from forwarded message → DB lookup by user
- * Returns the ticket or null if all methods fail.
+ * Returns the ticket or null if all methods fail or the ticket is not for this group.
  */
 async function resolveTicketFromReply(
+  ctx: Context,
   replyText: string,
-  category: string | null = null,
 ): Promise<{ ticket: ISupportee; ticketIdStr: string } | null> {
+  if (!isTrustedReply(ctx)) return null;
+
   // Strategy 1: regex extraction from forwarded text
   const extractedId = extractTicketId(replyText);
   if (extractedId) {
     const ticketId = parseInt(extractedId, 10);
     if (ticketId) {
       const ticket = await db.findTicket(ticketId);
-      if (ticket) return { ticket, ticketIdStr: extractedId };
+      if (ticket) return mayHandle(ctx, ticket) ? { ticket, ticketIdStr: extractedId } : null;
     }
   }
 
   // Strategy 2: extract supportee Telegram ID from forwarded message → lookup by user
   const supporteeId = extractSupporteeId(replyText);
   if (supporteeId) {
-    const ticket = await db.getTicketByUserId(supporteeId, category);
-    if (ticket) return { ticket, ticketIdStr: ticket.ticketId.toString() };
+    const ticket = await db.getTicketByUserId(supporteeId, null);
+    if (ticket && mayHandle(ctx, ticket)) return { ticket, ticketIdStr: ticket.ticketId.toString() };
   }
 
   return null;
 }
+
+/**
+ * The category a change to a person's tickets is limited to: from the main staff chat it
+ * applies to all of them, from a category group only to those of the category.
+ */
+const ownCategory = (ctx: Context, ticket: ISupportee): string =>
+  isMainStaffChat(ctx) ? '' : ticket.category ?? '';
 
 /**
  * Display help text depending on whether the user is an admin.
@@ -82,7 +95,7 @@ const helpCommand = (ctx: Context): void => {
     if (cache.config.ticket_ref_codes) {
       text += `/ref <code> — Look up a ticket by reference code\n`;
     }
-    if (cache.config.allow_broadcast) {
+    if (cache.config.allow_broadcast && isMainStaffChat(ctx)) {
       text += `/broadcast <text> — Message all users\n`;
     }
   }
@@ -114,6 +127,10 @@ const findUserCommand = (command: string) => {
  */
 const clearCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
+  if (!isMainStaffChat(ctx)) {
+    middleware.reply(ctx, MAIN_CHAT_ONLY);
+    return;
+  }
   await db.closeAll();
   // Reset the ticket caches
   Object.keys(cache.ticketIDs).forEach(k => delete cache.ticketIDs[k]);
@@ -129,20 +146,8 @@ const clearCommand = async (ctx: Context): Promise<void> => {
  */
 const openCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
-  const groups: string[] = [];
-  const { categories, language } = cache.config;
-
-  if (categories && categories.length > 0) {
-    categories.forEach(category => {
-      if (!category.subgroups) {
-        if (String(category.group_id) === String(ctx.chat.id)) groups.push(category.name);
-      } else {
-        category.subgroups.forEach((sub: { group_id: unknown; name: string }) => {
-          if (String(sub.group_id) === String(ctx.chat.id)) groups.push(sub.name);
-        });
-      }
-    });
-  }
+  const { language } = cache.config;
+  const groups = ownCategories(ctx.chat.id);
 
   const userList = await db.open(groups);
   let openTickets = '';
@@ -184,7 +189,7 @@ const closeCommand = async (ctx: Context): Promise<void> => {
   const replyText = ctx.message.reply_to_message.text || ctx.message.reply_to_message.caption;
   if (!replyText) return;
 
-  const resolved = await resolveTicketFromReply(replyText, null);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket in the replied message.');
     return;
@@ -205,7 +210,7 @@ const closeCommand = async (ctx: Context): Promise<void> => {
   ).catch(log.error);
   delete cache.ticketIDs[userId];
   delete cache.ticketStatus[userId];
-  delete cache.ticketSent[userId];
+  resetSpamLimit(userId);
 };
 
 /**
@@ -229,7 +234,7 @@ const userCloseCommand = async (ctx: Context): Promise<void> => {
 
   delete cache.ticketIDs[userId];
   delete cache.ticketStatus[userId];
-  delete cache.ticketSent[userId];
+  resetSpamLimit(userId);
 
   await middleware.reply(ctx, `${language.ticket} #T${paddedTicket} ${language.closed}`);
   const staffTarget = ctx.session.group && ctx.session.group !== cache.config.staffchat_id
@@ -254,7 +259,7 @@ const banCommand = async (ctx: Context): Promise<void> => {
   const replyText = ctx.message.reply_to_message.text;
   if (!replyText) return;
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket in the replied message.');
     return;
@@ -279,14 +284,14 @@ const reopenCommand = async (ctx: Context): Promise<void> => {
   const replyText = ctx.message.reply_to_message.text;
   if (!replyText) return;
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket in the replied message.');
     return;
   }
   const { ticket, ticketIdStr } = resolved;
 
-  await db.reopen(ticket.userid, '', ctx.messenger);
+  await db.reopen(ticket.userid, ownCategory(ctx, ticket), ctx.messenger);
   await middleware.sendMessage(
     ctx.chat.id,
     ctx.messenger,
@@ -304,14 +309,14 @@ const unbanCommand = async (ctx: Context): Promise<void> => {
   const replyText = ctx.message.reply_to_message.text;
   if (!replyText) return;
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket in the replied message.');
     return;
   }
   const { ticket, ticketIdStr } = resolved;
 
-  await db.add(ticket.userid, 'closed', '', ctx.messenger);
+  await db.add(ticket.userid, 'closed', ownCategory(ctx, ticket), ctx.messenger);
   await middleware.sendMessage(
     ctx.chat.id,
     ctx.messenger,
@@ -344,7 +349,7 @@ const assignCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -365,7 +370,7 @@ const unassignCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -391,7 +396,7 @@ const tagCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -418,7 +423,7 @@ const untagCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -445,7 +450,7 @@ const priorityCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -466,7 +471,7 @@ const muteCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -487,7 +492,7 @@ const unmuteCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -513,7 +518,7 @@ const noteCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -534,7 +539,7 @@ const notesCommand = async (ctx: Context): Promise<void> => {
     return;
   }
 
-  const resolved = await resolveTicketFromReply(replyText);
+  const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
     middleware.reply(ctx, 'Could not find ticket ID in the replied message.');
     return;
@@ -589,10 +594,11 @@ const ticketCommand = async (ctx: Context): Promise<void> => {
   const requestedId = parseTicketArg(matchArg(ctx.match));
   if (requestedId) {
     ticket = await db.getByTicketId(String(requestedId));
+    if (ticket && !mayHandle(ctx, ticket)) ticket = null;
   } else {
     const replyText = ctx.message.reply_to_message?.text || ctx.message.reply_to_message?.caption;
     if (replyText) {
-      const resolved = await resolveTicketFromReply(replyText);
+      const resolved = await resolveTicketFromReply(ctx, replyText);
       ticket = resolved?.ticket ?? null;
     }
   }
@@ -666,7 +672,7 @@ const refCommand = async (ctx: Context): Promise<void> => {
     return;
   }
   const ticket = await db.getByTicketId(String(ticketId));
-  if (!ticket) {
+  if (!ticket || !mayHandle(ctx, ticket)) {
     middleware.reply(ctx, `No ticket found for ${arg}.`, {});
     return;
   }
@@ -678,6 +684,10 @@ const refCommand = async (ctx: Context): Promise<void> => {
  */
 const broadcastCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
+  if (!isMainStaffChat(ctx)) {
+    middleware.reply(ctx, MAIN_CHAT_ONLY);
+    return;
+  }
   const { language, allow_broadcast: allowBroadcast } = cache.config;
   if (!allowBroadcast) {
     middleware.reply(ctx, 'Broadcast is disabled. Set allow_broadcast: true in config.yaml to enable it.');

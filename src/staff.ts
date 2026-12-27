@@ -7,6 +7,8 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
+import { isTrustedReply, mayHandle } from './staffgroup';
+import { resetSpamLimit } from './spam';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -33,14 +35,30 @@ function ticketMsg(
 }
 
 /**
+ * Whether the sender is the staff side of an open private chat. The buttons carry the
+ * ticket id along in both directions, so the customer is the one who owns the ticket.
+ */
+async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
+  const { mode, modeData } = ctx.session;
+  if (mode !== 'private_reply' || !modeData?.userid) return false;
+  const ticket = await db.findTicket(Number(modeData.ticketid));
+  return String(ticket?.userid) !== String(ctx.message.from.id);
+}
+
+/**
  * Sends a private reply to a user.
  *
  * @param ctx - The bot context.
  * @param msg - The message object (defaults to ctx.message if empty).
  */
-function privateReply(ctx: Context, msg: any = {}) {
+async function privateReply(ctx: Context, msg: any = {}) {
   if (Object.keys(msg).length === 0) {
     msg = ctx.message;
+  }
+  const noteText = internalNote(msg.text || '');
+  if (noteText !== null && await isStaffInPrivateChat(ctx)) {
+    await team.addInternalNoteCommand(ctx, Number(ctx.session.modeData.ticketid), noteText);
+    return;
   }
 
   const { session, messenger, from, message, chat } = ctx;
@@ -149,7 +167,7 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
  *
  * @param ctx - The bot context.
  * @returns undefined when the message answers nothing, null when no ticket belongs to the
- *   message it replies to.
+ *   message it replies to or the ticket is not for this group.
  */
 async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | undefined> {
   const replyMsg = ctx.message?.reply_to_message;
@@ -158,6 +176,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
   const replyText = replyMsg.text || replyMsg.caption;
   const replyMessageId = ctx.message.external_reply?.message_id;
   if (!replyText && !replyMessageId) return undefined;
+  if (!isTrustedReply(ctx)) return undefined;
 
   let ticket: ISupportee | null = null;
   if (replyMessageId) {
@@ -178,7 +197,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
       ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
     }
   }
-  return ticket?.ticketId ? ticket : null;
+  return ticket?.ticketId && mayHandle(ctx, ticket) ? ticket : null;
 }
 
 /** The name of the user a ticket belongs to, for the staff chat. */
@@ -188,11 +207,12 @@ function customerName(ctx: Context, ticket: ISupportee): string | null {
 }
 
 /**
- * The text of an internal note (`!note` or `!internal` prefix), or null for a message
- * that is meant for the user.
+ * The text of an internal note (`!note` or `!internal` prefix, in any case, followed by white
+ * space or by nothing), or null for a message that is meant for the user.
  */
 function internalNote(message: string): string | null {
-  return /^!(?:note|internal) /.test(message) ? message.replace(/^!(?:note|internal)\s+/, '') : null;
+  const match = message.match(/^\s*!(?:note|internal)(?:\s+([\s\S]*))?$/i);
+  return match && (match[1] ?? '').trim();
 }
 
 /**
@@ -267,7 +287,7 @@ async function chat(ctx: Context) {
     `${cache.config.language.msg_sent} ${esc(name)}`,
   ).catch(log.error);
   log.info(`Answer to #T${ticketId}`);
-  delete cache.ticketSent[ticketId];
+  resetSpamLimit(ticket.userid);
 
   // Mirror the reply to the parent category group if configured
   await forwardReplyToParent(ctx, ticket, staffMessage);
@@ -290,4 +310,4 @@ async function chat(ctx: Context) {
   }
 }
 
-export { privateReply, chat, findRepliedTicket, customerName, internalNote, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };
+export { privateReply, isStaffInPrivateChat, chat, findRepliedTicket, customerName, internalNote, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };

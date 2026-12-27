@@ -23,6 +23,7 @@ jest.mock('../src/db', () => {
   const ticket = (id: unknown) => ({ ticketId: 5, userid: String(id), name: 'Cara', messenger: 'telegram', status: 'open' });
   return {
     checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(), setFirstResponseAt: jest.fn(),
+    isNewTicket: jest.fn().mockResolvedValue(false),
     findTicket: jest.fn(async () => ticket(77)), getTicketByUserId: jest.fn(async (id) => ticket(id)),
   };
 });

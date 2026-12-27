@@ -23,6 +23,7 @@ jest.mock('../src/cache', () => {
 const mockTickets: any[] = [];
 jest.mock('../src/db', () => ({
   checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
+  isNewTicket: jest.fn().mockResolvedValue(false), setFirstResponseAt: jest.fn(),
   addInternalNote: jest.fn(), getTicketByInternalId: jest.fn().mockResolvedValue(null),
   findTicket: jest.fn(async (id) => mockTickets.find((t) => t.ticketId === id) ?? null),
   getTicketByUserId: jest.fn(async (id, category) =>
@@ -34,8 +35,9 @@ jest.mock('../src/db', () => ({
 
 import cache from '../src/cache';
 import * as db from '../src/db';
+import { timing } from '../src/album';
 import TelegramAddon from '../src/addons/telegram';
-import { ApiCall, group, message, person, privateChat, receive, unreachable } from './telegram-sim';
+import { ApiCall, calls, group, message, person, privateChat, receive, unreachable } from './telegram-sim';
 
 const { bot } = TelegramAddon.getInstance('1:x');
 const ann = person(11, 'Ann');
@@ -51,6 +53,12 @@ const FILES: [string, string, Record<string, unknown>][] = [
   ['video_note', 'sendVideoNote', { video_note: file('f') }],
 ];
 const PHOTO = FILES[0][2];
+const NOTES = [
+  ['!note known problem', 'known problem'], ['!internal known problem', 'known problem'],
+  ['!Note known problem', 'known problem'], ['!INTERNAL known problem', 'known problem'],
+  ['!note\nknown\nproblem', 'known\nproblem'], ['!note\tknown problem', 'known problem'],
+  ['!note\u00a0known problem', 'known problem'], ['!note', ''], ['!Internal', ''], ['!note \n', ''],
+];
 const HEADER = 'Ticket #T000005 from Cara Language: en';
 const replyTo = (chat: any, original: Record<string, unknown>) => ({
   reply_to_message: { message_id: 3, date: 1, chat, from: { id: 1, is_bot: true, first_name: 'Bot' }, ...original },
@@ -58,7 +66,19 @@ const replyTo = (chat: any, original: Record<string, unknown>) => ({
 const to = (sent: ApiCall[], id: number) => sent.filter((c) => String(c.payload.chat_id) === String(id));
 const texts = (sent: ApiCall[], id: number) => to(sent, id).map((c) => c.payload.text).filter(Boolean);
 
-beforeAll(() => TelegramAddon.getInstance().start());
+/** Feeds the files of an album to the bot and waits until it has decided about them. */
+async function receiveAlbum(updates: Record<string, unknown>[]): Promise<ApiCall[]> {
+  const sent: ApiCall[] = [];
+  for (const update of updates) sent.push(...await receive(bot, update));
+  calls.length = 0;
+  await new Promise((resolve) => setTimeout(resolve, timing.albumWait + 30));
+  return [...sent, ...calls];
+}
+
+beforeAll(() => {
+  timing.albumWait = 60;
+  TelegramAddon.getInstance().start();
+});
 beforeEach(() => {
   jest.clearAllMocks();
   unreachable.clear();
@@ -96,19 +116,51 @@ describe.each([['staff chat', -100], ['category group', -200]])('staff files in 
     expect(db.add).not.toHaveBeenCalled();
   });
 
-  it('keeps an internal note with a file away from the user', async () => {
-    const sent = await receive(bot, message(ann, chat, { ...PHOTO, caption: '!note known problem', ...replyTo(chat, { text: HEADER }) }));
+  it.each(NOTES)('keeps a file with the caption %j away from the user', async (caption, note) => {
+    const sent = await receive(bot, message(ann, chat, { ...PHOTO, caption, ...replyTo(chat, { text: HEADER }) }));
     expect(to(sent, 77)).toEqual([]);
-    expect(db.addInternalNote).toHaveBeenCalledWith(5, '11', 'known problem');
+    expect((db.addInternalNote as jest.Mock).mock.calls).toEqual(note ? [[5, '11', note]] : []);
+    expect(texts(sent, note ? -100 : chatId)).toEqual([expect.stringContaining(note || 'The note is empty')]);
   });
 
-  it('keeps a whole album away from the user when its caption is an internal note', async () => {
-    const album = { ...PHOTO, media_group_id: `note-${chatId}`, ...replyTo(chat, { text: HEADER }) };
-    for (const content of [{ ...album, caption: '!note known problem' }, album, album]) {
-      expect(to(await receive(bot, message(ann, chat, content)), 77)).toEqual([]);
-    }
-    expect(db.addInternalNote).toHaveBeenCalledTimes(1);
-    expect(to(await receive(bot, message(ann, chat, { ...album, media_group_id: 'other' })), 77)).toHaveLength(1);
+  it.each(NOTES)('keeps the text %j away from the user', async (text, note) => {
+    const sent = await receive(bot, message(ann, chat, { text, ...replyTo(chat, { text: HEADER }) }));
+    expect(to(sent, 77)).toEqual([]);
+    expect((db.addInternalNote as jest.Mock).mock.calls).toEqual(note ? [[5, '11', note]] : []);
+  });
+
+  it.each(['!notes are here', 'see !note', '!noted'])('sends %j, which is no note', async (text) => {
+    const sent = await receive(bot, message(ann, chat, { ...PHOTO, caption: text, ...replyTo(chat, { text: HEADER }) }));
+    expect(to(sent, 77).map((c) => c.payload.caption)).toEqual([text]);
+  });
+
+  const album = (id: string, captions: (string | undefined)[]) => captions.map((caption, i) => message(ann, chat, {
+    photo: [file(`${id}-${i}`)], caption, media_group_id: `${id}${chatId}`, ...replyTo(chat, { text: HEADER }),
+  }));
+
+  it.each([0, 1, 2])('keeps a whole album away from the user when file %i has the note', async (position) => {
+    const captions = [0, 1, 2].map((i) => i === position ? '!Note\nknown problem' : undefined);
+    expect(to(await receiveAlbum(album(`note${position}`, captions)), 77)).toEqual([]);
+    expect((db.addInternalNote as jest.Mock).mock.calls).toEqual([[5, '11', 'known problem']]);
+    // A file that comes later
+    expect(to(await receiveAlbum(album(`note${position}`, [undefined])), 77)).toEqual([]);
+  });
+
+  it('stores a note once when every file has it, as on Signal', async () => {
+    await receiveAlbum(album('same', ['!note x', '!note x', '!note x']));
+    expect((db.addInternalNote as jest.Mock).mock.calls).toEqual([[5, '11', 'x']]);
+  });
+
+  it('sends any other album in its order, with one confirmation', async () => {
+    const sent = await receiveAlbum(album('plain', ['look', undefined, undefined]));
+    expect(to(sent, 77).map((c) => [c.payload.photo, c.payload.caption])).toEqual([['plain-0', 'look'], ['plain-1', ''], ['plain-2', '']]);
+    expect(texts(sent, chatId)).toEqual(['File sent to user Cara']);
+  });
+
+  it('starts the spam limit of the user anew', async () => {
+    cache.ticketSent = { 77: 9, 11: 9, 5: 9 };
+    await receive(bot, message(ann, chat, { ...PHOTO, ...replyTo(chat, { text: HEADER }) }));
+    expect(cache.ticketSent).toEqual({ 11: 9, 5: 9 });
   });
 
   it('does not claim success when the user cannot be reached', async () => {

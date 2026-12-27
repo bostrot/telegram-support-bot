@@ -16,7 +16,7 @@ import { oneAtATime } from './queue';
 const isMessageInCategories = (message: string): boolean => {
   const { categories } = cache.config;
   return Array.isArray(categories) && categories.length > 0 &&
-    categories.some(category => category.msg.includes(message));
+    categories.some(category => typeof category.msg === 'string' && category.msg.includes(message));
 };
 
 /**

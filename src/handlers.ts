@@ -78,7 +78,7 @@ export function registerCommonHandlers(addon: Addon, keys?: string[][]) {
     const subcategories: string[] = [];
     for (const cat of cache.config.categories) {
       if (cat) {
-        for (const subgroup of cat.subgroups) {
+        for (const subgroup of cat.subgroups ?? []) {
           if (subgroup) {
             const catName = subgroup.name;
             const id = (cat.name + subgroup.name)

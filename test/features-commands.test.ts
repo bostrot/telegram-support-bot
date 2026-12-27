@@ -120,7 +120,8 @@ const makeCtx = (isAdmin: boolean, overrides: Partial<Context> = {}): Context =>
       groupAdmin: null,
       getSessionKey: () => '',
     },
-    chat: { id: 'chat123', first_name: 'John', username: 'john_doe', type: 'private' },
+    // Staff write in the main staff chat
+    chat: { id: isAdmin ? cache.config.staffchat_id : 'chat123', first_name: 'John', username: 'john_doe', type: 'private' },
     from: { username: 'john_doe', id: 'user123' },
     update_id: 1,
     callbackQuery: { data: '', from: { id: '' }, id: '' },
