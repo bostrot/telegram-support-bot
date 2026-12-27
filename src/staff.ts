@@ -37,15 +37,11 @@ function ticketMsg(
   return `${greeting}${esc(message.text)}\n\n${config.language.regards}\n${sender}`;
 }
 
-/**
- * Whether the sender is the staff side of an open private chat. The buttons carry the
- * ticket id along in both directions, so the customer is the one who owns the ticket.
- */
-async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
+/** Whether the sender is the staff side of an open private chat. */
+function isStaffInPrivateChat(ctx: Context): boolean {
   const { mode, modeData } = ctx.session;
-  if (mode !== 'private_reply' || !modeData?.userid) return false;
-  const ticket = await db.findTicket(Number(modeData.ticketid));
-  return String(ticket?.userid) !== String(ctx.message.from.id);
+  // Decided when it was opened: the ticket may have been closed or replaced since
+  return mode === 'private_reply' && modeData?.staff === true;
 }
 
 /**
@@ -59,7 +55,7 @@ async function privateReply(ctx: Context, msg: any = {}) {
     msg = ctx.message;
   }
   const noteText = internalNote(msg.text || '');
-  if (noteText !== null && await isStaffInPrivateChat(ctx)) {
+  if (noteText !== null && isStaffInPrivateChat(ctx)) {
     await team.addInternalNoteCommand(ctx, Number(ctx.session.modeData.ticketid), noteText);
     return;
   }

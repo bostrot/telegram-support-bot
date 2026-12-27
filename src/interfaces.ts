@@ -4,6 +4,8 @@ export interface ModeData {
   userid: string | number;
   name: string | null;
   category: string;
+  /** Whether this person is the staff side of the private chat. */
+  staff?: boolean;
 }
 
 export interface SessionData {
@@ -170,6 +172,8 @@ export interface Language {
   instructionsSent: string;
   /** Shown when the bot may not write to the staff member who pressed "Reply private". */
   prvChatStartFirst: string;
+  /** Shown to people who may not use a "Reply private" button, or when its ticket is gone. */
+  prvChatNotAvailable: string;
   openTickets: string;
   support: string;
   prvChatOnly: string;

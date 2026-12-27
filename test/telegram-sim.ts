@@ -8,6 +8,10 @@ export interface ApiCall { method: string; payload: any }
 export const calls: ApiCall[] = [];
 /** Chats that refuse messages, like people who never started the bot. */
 export const unreachable = new Set<string>();
+/** Who is in which group, as `group:person`; everybody else has left. */
+export const members = new Set<string>();
+/** Groups that do not tell the bot who is in them. */
+export const hidden = new Set<string>();
 
 const me = {
   id: 1, is_bot: true, first_name: 'Bot', username: 'dummy_bot',
@@ -24,6 +28,11 @@ export function offlineGrammy(): any {
         calls.push({ method, payload });
         if (unreachable.has(String(payload.chat_id))) {
           return { ok: false, error_code: 403, description: "Forbidden: bot can't initiate conversation with a user" };
+        }
+        if (method === 'getChatMember') {
+          if (hidden.has(String(payload.chat_id))) return { ok: false, error_code: 400, description: 'Bad Request: member list is inaccessible' };
+          const isMember = payload.user_id === me.id || members.has(`${payload.chat_id}:${payload.user_id}`);
+          return { ok: true, result: { status: isMember ? 'member' : 'left', user: { id: payload.user_id } } };
         }
         if (method === 'getFile') return { ok: true, result: { file_id: payload.file_id, file_path: 'x' } };
         return { ok: true, result: method === 'answerCallbackQuery' ? true : { message_id: ++messageId } };

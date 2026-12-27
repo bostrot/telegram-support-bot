@@ -423,6 +423,7 @@ describe('receiver of a file', () => {
   it('sends a file to the other side of an open private chat', async () => {
     const sendPhoto = jest.fn().mockResolvedValue('702');
     const ctx = makeCtx();
+    ctx.session.mode = 'private_reply';
     ctx.session.modeData = { ticketid: '3', userid: '77', name: 'Bob', category: '' };
 
     await files.fileHandler('photo', { sendPhoto } as unknown as Addon, ctx);
