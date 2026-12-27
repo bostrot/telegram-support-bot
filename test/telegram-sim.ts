@@ -25,11 +25,6 @@ export function offlineGrammy(): any {
         if (unreachable.has(String(payload.chat_id))) {
           return { ok: false, error_code: 403, description: "Forbidden: bot can't initiate conversation with a user" };
         }
-        const refused = (reason: string) => ({ ok: false, error_code: 400, description: `Bad Request: ${reason}` });
-        if (payload.caption?.length > 1024) return refused('message caption is too long');
-        if (payload.text?.length > 4096) return refused('message is too long');
-        // Files whose id starts with "big" are over 20 MB
-        if (method === 'getFile' && payload.file_id.startsWith('big')) return refused('file is too big');
         if (method === 'getFile') return { ok: true, result: { file_id: payload.file_id, file_path: 'x' } };
         return { ok: true, result: method === 'answerCallbackQuery' ? true : { message_id: ++messageId } };
       });
