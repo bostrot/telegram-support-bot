@@ -30,6 +30,7 @@ export const defaultLanguage: Partial<Language> = {
   prvChatEnd: 'End private chat',
   prvChatOpenedCustomer: 'Staff has opened a private chat with you.',
   instructionsSent: 'Instructions sent!',
+  prvChatStartFirst: 'I can\'t write to you yet. Open a private chat with me, press Start and try again.',
   openTickets: 'Open Tickets',
   support: 'Support',
   prvChatOnly: 'Private chat only',

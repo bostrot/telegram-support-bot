@@ -29,7 +29,7 @@ If Telegram can't parse the formatting of a text message (for example because a 
 - [x] File forwarding from and to user
 - [x] MongoDB-backed open/closed tickets, reopen, ban/unban, anti-spam
 - [x] Categories and sub-categories routed to different staff groups
-- [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies
+- [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies. "Reply in private" (`allow_private`) opens it in the private chat between the bot and the person who pressed the button: what they write or send there goes to the user until they press "End". The staff chat itself is not affected
 - [x] Configurable confirmation message, ticket ids shown to users (optional)
 - [x] Keyword auto-replies (`autoreply`), optionally matched regardless of upper/lower case (`autoreply_ignore_case`) or only as whole words (`autoreply_whole_word`), globally or per entry (`ignore_case` / `whole_word`)
 - [x] Edited user messages are re-posted to staff marked as edited, stickers are forwarded (`forward_stickers`), users may close their own ticket (`allow_user_close`)

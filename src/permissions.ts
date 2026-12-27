@@ -28,7 +28,9 @@ async function checkRights(
 ): Promise<boolean> {
   const { categories, staffchat_id: staffchatId } = config;
 
-  if (categories) {
+  // Decided anew for every update: button presses share the session of the private chat
+  ctx.session.groupAdmin = undefined;
+  if (categories && ctx.chat.type !== 'private') {
     for (const category of categories) {
       if (!category.subgroups) {
         // Ids may be quoted in the config, as in the sample
@@ -46,10 +48,6 @@ async function checkRights(
         if (ctx.session.groupAdmin) break;
       }
     }
-  }
-
-  if (ctx.session.groupAdmin && ctx.chat.type === 'private') {
-    ctx.session.groupAdmin = undefined;
   }
 
   let hasPermission =

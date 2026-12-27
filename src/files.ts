@@ -37,6 +37,39 @@ const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array
 };
 
 /**
+ * Whether the sender is the staff side of an open private chat. The buttons carry the
+ * ticket id along in both directions, so the customer is the one who owns the ticket.
+ */
+async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
+  const { mode, modeData } = ctx.session;
+  if (mode !== 'private_reply' || !modeData?.userid) return false;
+  const category = modeData.category && modeData.category !== 'null' ? modeData.category : null;
+  const ticket = await db.getTicketById(modeData.ticketid, category);
+  return String(ticket?.userid) !== String(ctx.message.from.id);
+}
+
+/**
+ * Sends a file from staff to the customer of the open private chat. Like a text there, it
+ * opens no ticket for the staff member and does not reveal their name (anonymous_replies).
+ */
+async function sendPrivateFile(type: string, bot: Addon, ctx: Context): Promise<void> {
+  const send = {
+    document: bot.sendDocument,
+    photo: bot.sendPhoto,
+    video: bot.sendVideo,
+    voice: bot.sendVoice,
+    audio: bot.sendAudio,
+    sticker: bot.sendSticker,
+    video_note: bot.sendVideoNote,
+  }[type];
+  if (!send) return;
+  const { file_id: fileId } = (await ctx.getFile()) as { file_id: string };
+  const options: Record<string, unknown> = { reply_markup: replyMarkup(ctx) };
+  if (ctx.message.caption) options.caption = ctx.message.caption;
+  await send.call(bot, ctx.session.modeData.userid, fileId, options);
+}
+
+/**
  * Handles forwarding of files (document, photo, video, sticker, voice, audio, video_note) to staff.
  *
  * @param type - The type of file ('document', 'photo', 'video', 'sticker', 'voice', 'audio' or 'video_note').
@@ -50,6 +83,11 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   if (ctx.chat.type !== 'private' && !session.admin) return;
   let userid: string | null = null;
   let replyText = '';
+
+  if (await isStaffInPrivateChat(ctx)) {
+    await sendPrivateFile(type, bot, ctx);
+    return;
+  }
 
   // If replying to a message and if the session is admin, extract ticket info
   if (message && message.reply_to_message?.text && session.admin) {
