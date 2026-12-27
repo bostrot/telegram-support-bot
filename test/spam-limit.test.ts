@@ -18,12 +18,26 @@ jest.mock('../src/cache', () => {
     },
   };
 });
+jest.mock('../src/webhooks', () => ({
+  webhooks: { ticketCreated: jest.fn().mockResolvedValue(undefined), ticketReplied: jest.fn(), ticketClosed: jest.fn() },
+}));
+jest.mock('../src/triage', () => ({
+  analyzeMessage: jest.fn(async (_text, id) => { mockTickets.find((t) => t.ticketId === id).sentiment_score = 3; }),
+  formatTriagePrefix: jest.fn().mockReturnValue(''),
+}));
 const mockTickets: any[] = [];
+const mockEvents: { type: string; ticketId: number }[] = [];
+const mockMemory: string[] = [];
 jest.mock('../src/db', () => {
   // Answers like a real database: later, so that messages handled in parallel overlap
   const later = (value: () => unknown) => new Promise((resolve) => setTimeout(() => resolve(value()), 1));
   return {
-    checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
+    checkBan: jest.fn(), addIdAndName: jest.fn(), setFirstResponseAt: jest.fn(),
+    addTicketMessage: jest.fn((id, sender, _sender, text) => later(() => mockMemory.push(`${id} ${sender} ${text}`))),
+    recordAnalyticsEvent: jest.fn((type, ticketId) => later(() => mockEvents.push({ type, ticketId }))),
+    isNewTicket: jest.fn((id) => later(() => mockEvents
+      .filter((e) => e.ticketId === id && ['ticket_created', 'ticket_closed'].includes(e.type)).pop()?.type !== 'ticket_created')),
+    findTicket: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === id) ?? null)),
     getTicketByInternalId: jest.fn(),
     getTicketById: jest.fn((id) => later(() => mockTickets.find((t) => t.ticketId === Number(id)) ?? null)),
     getTicketByUserId: jest.fn((id) => later(() => mockTickets.filter((t) => t.userid === String(id)).pop() ?? null)),
@@ -34,6 +48,10 @@ jest.mock('../src/db', () => {
 });
 
 import cache from '../src/cache';
+import { Context } from '../src/interfaces';
+import { countMessage, resetSpamLimit } from '../src/spam';
+import * as triage from '../src/triage';
+import { webhooks } from '../src/webhooks';
 import TelegramAddon from '../src/addons/telegram';
 import { ApiCall, calls, group, message, person, press, privateChat, receive } from './telegram-sim';
 
@@ -143,6 +161,96 @@ describe('spam limit', () => {
     await receive(bot, press(person(1012, 'Lea'), privateChat(1012), '1013---Max---null---1'));
     const sent = await burst(writes(person(1012, 'Lea'), photos(9)));
     expect(sent.filter((c) => c.method === 'sendPhoto' && String(c.payload.chat_id) === '1013')).toHaveLength(9);
+  });
+});
+
+describe('an answer of staff', () => {
+  const max = person(1013, 'Max');
+  const answerTo = (ticketId: number, content: Record<string, unknown>) => message(max, STAFF_CHAT, {
+    ...content,
+    reply_to_message: {
+      message_id: 3, date: 1, chat: STAFF_CHAT, from: { id: 1, is_bot: true, first_name: 'Bot' },
+      text: `Ticket #T${String(ticketId).padStart(6, '0')} from Ann Language: en`,
+    },
+  });
+  beforeEach(() => {
+    mockTickets.length = 0;
+    cache.ticketSent = {};
+  });
+
+  it('lets this user write again, and nobody else', async () => {
+    const [ann, ben] = [person(1030, 'Ann'), person(1031, 'Ben')];
+    await burst(writes(ann, photos(12)));
+    await burst(writes(ben, photos(12)));
+    await burst([answerTo(1, { text: 'please go on' })]);
+    expect(inStaffChat(await burst(writes(ann, [...photos(2), { text: 'thanks' }])))).toHaveLength(3);
+    expect(inStaffChat(await burst(writes(ben, photos(2))))).toEqual([]);
+  });
+
+  it('starts a full time window', () => {
+    jest.useFakeTimers();
+    try {
+      const write = () => countMessage({ message: { from: { id: 1032 } } } as unknown as Context);
+      write();
+      jest.advanceTimersByTime(40000);
+      resetSpamLimit(1032);
+      for (let i = 0; i < 12; i++) write();
+      // The end of the first window must not end the second one
+      jest.advanceTimersByTime(30000);
+      expect(write()).toBe('blocked');
+      jest.advanceTimersByTime(30000);
+      expect(write()).toBe('first');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe('a new ticket', () => {
+  const created = () => (webhooks.ticketCreated as jest.Mock).mock.calls;
+  const triaged = () => (triage.analyzeMessage as jest.Mock).mock.calls;
+  const types = () => mockEvents.map((e) => e.type);
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockTickets.length = mockEvents.length = mockMemory.length = 0;
+    cache.ticketSent = {};
+    cache.config.auto_triage = true;
+  });
+  afterAll(() => { cache.config.auto_triage = false; });
+
+  it('is reported when it starts with a file, and its first text is classified and remembered', async () => {
+    const user = person(1040, 'Pia');
+    await burst(writes(user, [{ ...photo(1), caption: 'broken' }]));
+    expect(created()).toEqual([[1, '1040', '[photo] broken']]);
+    await burst(writes(user, [{ text: 'what now?' }]));
+    expect(created()).toHaveLength(1);
+    expect(triaged()).toEqual([['what now?', 1]]);
+    expect(types()).toEqual(['ticket_created', 'ticket_created']);
+    expect(mockMemory).toEqual(['1 user [photo] broken', '1 user what now?']);
+  });
+
+  it('is reported once for an album and for messages sent together', async () => {
+    await burst(writes(person(1041, 'Quin'), photos(10, 'album-4')));
+    await burst(writes(person(1042, 'Ria'), [{ text: 'a' }, { text: 'b' }, photo(1)]));
+    expect(created().map(([id]) => id)).toEqual([1, 2]);
+  });
+
+  it('is not reported again when the count starts anew', async () => {
+    const user = person(1043, 'Sam');
+    await burst(writes(user, [{ text: 'first' }]));
+    resetSpamLimit(user.id);
+    await burst(writes(user, [{ text: 'second' }]));
+    expect(created()).toHaveLength(1);
+    expect(triaged()).toHaveLength(1);
+    expect(mockMemory).toEqual(['1 user first', '1 user second']);
+  });
+
+  it('is reported again after it was closed', async () => {
+    const user = person(1044, 'Tom');
+    await burst(writes(user, [{ text: 'first' }]));
+    mockEvents.push({ type: 'ticket_closed', ticketId: 1 });
+    await burst(writes(user, [{ text: 'again' }]));
+    expect(created().map(([, , text]) => text)).toEqual(['first', 'again']);
   });
 });
 

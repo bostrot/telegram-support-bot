@@ -7,6 +7,7 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
+import { resetSpamLimit } from './spam';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -256,7 +257,7 @@ async function chat(ctx: Context) {
     `${cache.config.language.msg_sent} ${esc(name)}`,
   ).catch(log.error);
   log.info(`Answer by @${ctx.from.username ?? '-'} (${ctx.from.id}) to ${ticket.userid} (${name}) on #T${ticketId}: ${staffMessage}`);
-  delete cache.ticketSent[ticketId];
+  resetSpamLimit(ticket.userid);
 
   // Mirror the reply to the parent category group if configured
   await forwardReplyToParent(ctx, ticket, staffMessage);

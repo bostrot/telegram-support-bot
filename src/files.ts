@@ -5,6 +5,7 @@ import { Addon, Context } from './interfaces';
 import * as log from './logger'
 import { userRefCodeLine } from './refcode';
 import { oneAtATime } from './queue';
+import { recordFile } from './usermessage';
 import { countMessage } from './spam';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -131,6 +132,9 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   if (session.modeData?.userid) {
     receiverId = session.modeData.userid;
     isPrivate = true;
+  } else if (userInfo !== undefined) {
+    // Not awaited: a slow webhook must not hold the file back
+    recordFile(ticket, ctx, type).catch(log.error);
   }
 
   const fileResult = await ctx.getFile();

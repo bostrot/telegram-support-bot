@@ -27,6 +27,7 @@ jest.mock('../src/db', () => ({
   getTicketById: jest.fn().mockResolvedValue(null),
   checkBan: jest.fn().mockResolvedValue(null),
   recordAnalyticsEvent: jest.fn().mockResolvedValue(undefined),
+  isNewTicket: jest.fn().mockResolvedValue(false),
   setFirstResponseAt: jest.fn().mockResolvedValue(undefined),
   setClosedAt: jest.fn().mockResolvedValue(undefined),
   open: jest.fn().mockResolvedValue([]),
