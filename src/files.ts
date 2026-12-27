@@ -46,6 +46,8 @@ const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array
 async function fileHandler(type: string, bot: Addon, ctx: Context) {
   const { message, session } = ctx;
   const { config } = cache;
+  // Like text: in a group only staff may send files, everyone else is ignored
+  if (ctx.chat.type !== 'private' && !session.admin) return;
   let userid: string | null = null;
   let replyText = '';
 
