@@ -163,7 +163,8 @@ async function callbackQuery(ctx: Context) {
   if (data === 'R') {
     ctx.session.mode = '';
     ctx.session.modeData = {} as ModeData;
-    middleware.reply(ctx, cache.config.language.prvChatEnded);
+    middleware.reply(ctx, cache.config.language.prvChatEnded).catch(log.error);
+    await ctx.answerCbQuery();
     return;
   }
 
@@ -183,7 +184,7 @@ async function callbackQuery(ctx: Context) {
       ? `${cache.config.language.ticket} #T${ticketid.toString().padStart(6, '0')}\n\n${cache.config.language.prvChatOpened}`
       : cache.config.language.prvChatOpenedCustomer;
 
-  middleware.sendMessage(ctx.callbackQuery.from.id, Messenger.TELEGRAM, messageText, {
+  const opened = await middleware.sendMessage(ctx.callbackQuery.from.id, Messenger.TELEGRAM, messageText, {
     parse_mode: cache.config.parse_mode,
     reply_markup: {
       html: '',
@@ -196,9 +197,18 @@ async function callbackQuery(ctx: Context) {
         ],
       ],
     },
-  }).catch(log.error);
+  }).then(() => true, (err) => {
+    log.error('Could not open the private chat:', err instanceof Error ? err.message : err);
+    return false;
+  });
 
-  ctx.answerCbQuery(cache.config.language.instructionsSent, true);
+  // Telegram lets a bot write only to people who have started it
+  if (!opened) {
+    ctx.session.mode = '';
+    ctx.session.modeData = {} as ModeData;
+  }
+  const { instructionsSent, prvChatStartFirst } = cache.config.language;
+  await ctx.answerCbQuery(opened ? instructionsSent : prvChatStartFirst, true);
 }
 
 export { callbackQuery, initInline, replyKeyboard, removeKeyboard };

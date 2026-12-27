@@ -59,18 +59,18 @@ class TelegramAddon implements Addon {
       groupTag: '',
       group: '',
       groupAdmin: null,
-      getSessionKey: (ctx: Context) => {
-        if (ctx.callbackQuery && ctx.callbackQuery.id) {
-          return `${ctx.from.id}:${ctx.from.id}`;
-        } else if (ctx.from && ctx.inlineQuery) {
-          return `${ctx.from.id}:${ctx.from.id}`;
-        } else if (ctx.from && ctx.chat) {
-          return `${ctx.from.id}:${ctx.chat.id}`;
-        }
-        return null;
-      },
     });
-    return session({ initial });
+    // One session per person and chat: grammY's default is one per chat, which everybody
+    // in a staff group would share. A button press counts for the person's private chat
+    // with the bot, because that is where "Reply private" is continued and ended.
+    const getSessionKey = (ctx: GrammyContext): string | undefined => {
+      const chatId = ctx.chat?.id;
+      // Channel posts have no sender
+      if (!ctx.from) return chatId?.toString();
+      if (ctx.callbackQuery || chatId === undefined) return `${ctx.from.id}:${ctx.from.id}`;
+      return `${ctx.from.id}:${chatId}`;
+    };
+    return session<SessionData, BotContext>({ initial, getSessionKey });
   }
 
   /**
@@ -246,6 +246,15 @@ class TelegramAddon implements Addon {
       // Set messenger type on context for downstream handlers
       const typedCtx = ctx as unknown as Context;
       typedCtx.messenger = Messenger.TELEGRAM;
+      // grammY calls this answerCallbackQuery. A press Telegram no longer accepts an
+      // answer for (it expires quickly) must not stop what the button does.
+      typedCtx.answerCbQuery = async (text, showAlert) => {
+        try {
+          await ctx.answerCallbackQuery({ text, show_alert: showAlert });
+        } catch (err) {
+          log.error('Could not answer a button press:', err instanceof Error ? err.message : err);
+        }
+      };
 
       if (cache.config.dev_mode) {
         await middleware.reply(
