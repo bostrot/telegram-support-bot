@@ -300,19 +300,14 @@ class SignalAddon implements Addon {
       const attachments = signalMessage.envelope.dataMessage.attachments;
       if (attachments && attachments.length > 0) {
         for (const attachment of attachments) {
-          if (attachment.contentType.startsWith('image/')) {
-            if (this.eventHandlers[':photo']) {
-              this.eventHandlers[':photo'].forEach(handler => handler(messageContext));
-            }
-          } else if (attachment.contentType.startsWith('video/')) {
-            if (this.eventHandlers[':video']) {
-              this.eventHandlers[':video'].forEach(handler => handler(messageContext));
-            }
-          } else {
-            if (this.eventHandlers[':document']) {
-              this.eventHandlers[':document'].forEach(handler => handler(messageContext));
-            }
-          }
+          // One context per file: the handlers run in parallel and ask it for their file
+          const fileContext: Context = {
+            ...messageContext,
+            getFile: async () => ({ file_id: attachment.id }),
+          };
+          const [kind] = attachment.contentType.split('/');
+          const event = kind === 'image' ? ':photo' : kind === 'video' ? ':video' : ':document';
+          this.eventHandlers[event]?.forEach(handler => handler(fileContext));
         }
         // Optionally, attachments can be processed exclusively.
         return;

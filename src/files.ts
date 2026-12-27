@@ -54,6 +54,8 @@ type FileType = keyof typeof SEND_METHODS;
 interface OutgoingFile {
   type: FileType;
   bot: Addon;
+  /** The messenger the file came from. */
+  messenger: string;
   fileId: string;
 }
 
@@ -90,7 +92,7 @@ function splitText(text: string, size: number): string[] {
  * @returns The id of the sent file, or null when it or its caption could not be sent.
  */
 async function sendFile(
-  { type, bot, fileId }: OutgoingFile,
+  { type, bot, messenger: origin, fileId }: OutgoingFile,
   chatId: string | number,
   messenger: string,
   { header = '', text }: Caption,
@@ -98,6 +100,11 @@ async function sendFile(
 ): Promise<string | null> {
   const send = bot[SEND_METHODS[type]];
   if (!send) return null;
+  // A file id means nothing to another messenger, and neither does the chat id to this one
+  if (messenger !== origin) {
+    log.error(`Files cannot be sent from ${origin} to ${messenger}`);
+    return null;
+  }
   const caption = header ? `${header}\n\n\n${text}` : text;
   // Stickers and round videos cannot carry a caption: send the file, then the caption as text (#107)
   if (type === 'sticker' || type === 'video_note') {
@@ -272,7 +279,7 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   if (!bot[SEND_METHODS[type as FileType]]) return;
 
   const fileId = await receivedFileId(type as FileType, ctx);
-  const file: OutgoingFile = { type: type as FileType, bot, fileId };
+  const file: OutgoingFile = { type: type as FileType, bot, messenger: ctx.messenger, fileId };
   if (isGroup) {
     await answerWithFile(file, ctx);
   } else if (await isStaffInPrivateChat(ctx)) {

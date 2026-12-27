@@ -60,6 +60,8 @@ jest.mock('../src/cache', () => ({
         ticketClosedError: 'closed',
         confirmationMessage: 'Thanks',
         file_sent: 'File sent to user',
+        file_not_sent: 'File not sent',
+        notDelivered: 'Not delivered',
         yourTicketId: 'Your Ticket ID',
       },
       parse_mode: 'MarkdownV2',
@@ -523,12 +525,41 @@ describe('files in groups', () => {
   });
 
   it('still sends a file of staff in a Signal group to the customer', async () => {
-    (db.getTicketByInternalId as jest.Mock).mockResolvedValueOnce(customerTicket);
+    (db.getTicketByInternalId as jest.Mock).mockResolvedValueOnce({ ...customerTicket, messenger: 'signal' });
     const bot = makeBot();
     await files.fileHandler('photo', bot as unknown as Addon, signalGroupCtx(true));
     expect(db.getTicketByInternalId).toHaveBeenCalledWith(555);
     expect(bot.sendPhoto).toHaveBeenCalledTimes(1);
     expect(bot.sendPhoto).toHaveBeenCalledWith('42', 'file-1', { caption: 'see attachment', reply_markup: {} });
+  });
+});
+
+// ---------------------------------------------------------------- users and staff on different messengers
+describe('files between different messengers', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    cache.ticketSent = {};
+  });
+
+  it('does not pass a Signal file to a Telegram staff chat, and tells the user', async () => {
+    mockGetTicketByUserId.mockResolvedValue({ ticketId: 3, userid: '42', status: 'open', messenger: 'signal' });
+    const sendPhoto = jest.fn().mockResolvedValue('901');
+    await files.fileHandler('photo', { sendPhoto } as unknown as Addon, makeCtx({ messenger: Messenger.SIGNAL }));
+    expect(sendPhoto).not.toHaveBeenCalled();
+    expect(mockSendMessage.mock.calls.map((call) => call.slice(0, 2))).toEqual([['42', 'signal']]);
+    expect(mockSendMessage.mock.calls[0][2]).toBe('Not delivered');
+  });
+
+  it('does not pass a file of Telegram staff to a Signal user, and tells staff', async () => {
+    (db.getTicketByInternalId as jest.Mock).mockResolvedValueOnce({ ticketId: 3, userid: '+49', status: 'open', messenger: 'signal' });
+    const sendPhoto = jest.fn().mockResolvedValue('902');
+    const ctx = makeCtx({ chat: { id: '-100123', type: 'supergroup' } });
+    ctx.session.admin = true;
+    ctx.message.reply_to_message.text = 'Ticket #T000003 from Alice Language: en';
+    ctx.message.external_reply = { message_id: 555 };
+    await files.fileHandler('photo', { sendPhoto } as unknown as Addon, ctx);
+    expect(sendPhoto).not.toHaveBeenCalled();
+    expect(mockReply).toHaveBeenCalledWith(ctx, 'File not sent');
   });
 });
 

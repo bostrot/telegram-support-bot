@@ -139,6 +139,30 @@ describe('SignalAddon dispatch', () => {
     expect(back).toHaveBeenCalledTimes(1);
   });
 
+  it('hands over every file of a message with several attachments', async () => {
+    const received: Array<[string, unknown, unknown]> = [];
+    const record = (kind: string) => async (ctx: Context) => {
+      // As in the file handler, the file is asked for later
+      await Promise.resolve();
+      received.push([kind, await ctx.getFile(), ctx.message.media_group_id]);
+    };
+    for (const kind of [':photo', ':video', ':document']) addon.on(kind, record(kind));
+    const raw = signalMessage('see these');
+    raw.envelope.dataMessage.attachments = [
+      { id: 'a.jpg', contentType: 'image/jpeg' }, { id: 'b.jpg', contentType: 'image/jpeg' },
+      { id: 'c.mp4', contentType: 'video/mp4' }, { id: 'd.pdf', contentType: 'application/pdf' },
+    ] as never;
+    await (addon as unknown as { handleMessage: (data: string) => Promise<void> }).handleMessage(JSON.stringify(raw));
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(received).toEqual([
+      [':photo', { file_id: 'a.jpg' }, '1700000000'],
+      [':photo', { file_id: 'b.jpg' }, '1700000000'],
+      [':video', { file_id: 'c.mp4' }, '1700000000'],
+      [':document', { file_id: 'd.pdf' }, '1700000000'],
+    ]);
+  });
+
   it('has no sticker support, so the sticker handler is never registered', () => {
     expect((addon as { sendSticker?: unknown }).sendSticker).toBeUndefined();
   });
