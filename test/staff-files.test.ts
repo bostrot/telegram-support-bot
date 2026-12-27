@@ -102,6 +102,15 @@ describe.each([['staff chat', -100], ['category group', -200]])('staff files in 
     expect(db.addInternalNote).toHaveBeenCalledWith(5, '11', 'known problem');
   });
 
+  it('keeps a whole album away from the user when its caption is an internal note', async () => {
+    const album = { ...PHOTO, media_group_id: `note-${chatId}`, ...replyTo(chat, { text: HEADER }) };
+    for (const content of [{ ...album, caption: '!note known problem' }, album, album]) {
+      expect(to(await receive(bot, message(ann, chat, content)), 77)).toEqual([]);
+    }
+    expect(db.addInternalNote).toHaveBeenCalledTimes(1);
+    expect(to(await receive(bot, message(ann, chat, { ...album, media_group_id: 'other' })), 77)).toHaveLength(1);
+  });
+
   it('does not claim success when the user cannot be reached', async () => {
     unreachable.add('77');
     const sent = await receive(bot, message(ann, chat, { ...PHOTO, ...replyTo(chat, { text: HEADER }) }));
