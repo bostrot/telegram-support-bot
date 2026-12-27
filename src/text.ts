@@ -83,6 +83,8 @@ export async function ticketHandler(bot: Addon, ctx: Context): Promise<ISupporte
       }
       return db.getTicketByUserId(message.from.id, session.groupCategory);
     });
+    // Also when the text gets an automatic answer or comes outside business hours
+    if (ticket) await db.touch(ticket.ticketId);
     await users.chat(ctx, message.chat);
     return ticket;
   }

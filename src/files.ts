@@ -203,7 +203,7 @@ async function sendPrivateFiles(files: StaffFile[], { userid, name, ticketid }: 
     await team.addInternalNoteCommand(ctx, Number(ticketid), note);
     return;
   }
-  await sendStaffFiles(files, userid, ctx.messenger, name, buttons);
+  if (await sendStaffFiles(files, userid, ctx.messenger, name, buttons)) await db.touch(Number(ticketid));
 }
 
 /**
@@ -227,6 +227,7 @@ async function answerWithFiles(files: StaffFile[]): Promise<void> {
   }
   if (await sendStaffFiles(files, ticket.userid, ticket.messenger, staff.customerName(ctx, ticket))) {
     resetSpamLimit(ticket.userid);
+    await db.touch(ticket.ticketId);
   }
 }
 
@@ -264,6 +265,7 @@ function confirmToUser(ctx: Context, delivered: boolean, ticketId: string | numb
 async function sendCustomerFile(file: OutgoingFile, ctx: Context): Promise<void> {
   const { userid, ticketid } = ctx.session.modeData;
   const sent = await sendFile(file, userid, ctx.messenger, userCaption(ctx, ticketid), replyMarkup(ctx));
+  if (sent) await db.touch(Number(ticketid));
   confirmToUser(ctx, Boolean(sent), ticketid);
 }
 

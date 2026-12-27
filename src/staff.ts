@@ -79,6 +79,7 @@ async function privateReply(ctx: Context, msg: any = {}) {
         : middleware.buildInlineKeyboard(from.id, modeData.ticketid),
     },
   ).catch(notSent);
+  if (sent !== null) await db.touch(Number(modeData.ticketid));
   // Tell the sender the result
   const { msg_sent: done, msg_not_sent: failed } = cache.config.language;
   middleware.sendMessage(chat.id, messenger, sent === null ? failed : done, {}).catch(log.error);

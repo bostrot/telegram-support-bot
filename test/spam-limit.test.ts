@@ -33,7 +33,7 @@ jest.mock('../src/db', () => {
   const later = (value: () => unknown) => new Promise((resolve) => setTimeout(() => resolve(value()), 1));
   return {
     checkBan: jest.fn(), addIdAndName: jest.fn(), setFirstResponseAt: jest.fn(),
-    addTicketMessage: jest.fn((id, sender, _sender, text) => later(() => mockMemory.push(`${id} ${sender} ${text}`))),
+    touch: jest.fn(), addTicketMessage: jest.fn((id, sender, _sender, text) => later(() => mockMemory.push(`${id} ${sender} ${text}`))),
     addAlbumMessage: jest.fn().mockResolvedValue(undefined),
     recordAnalyticsEvent: jest.fn((type, ticketId) => later(() => mockEvents.push({ type, ticketId }))),
     isNewTicket: jest.fn((id) => later(() => mockEvents

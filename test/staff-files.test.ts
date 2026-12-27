@@ -22,7 +22,7 @@ jest.mock('../src/cache', () => {
 });
 const mockTickets: any[] = [];
 jest.mock('../src/db', () => ({
-  checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
+  checkBan: jest.fn(), addIdAndName: jest.fn(), touch: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(),
   isNewTicket: jest.fn().mockResolvedValue(false), setFirstResponseAt: jest.fn(),
   addInternalNote: jest.fn(), addPrivateStaff: jest.fn().mockResolvedValue(undefined), getTicketByInternalId: jest.fn().mockResolvedValue(null),
   findTicket: jest.fn(async (id) => mockTickets.find((t) => t.ticketId === id) ?? null),

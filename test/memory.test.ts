@@ -23,6 +23,7 @@ jest.mock('mongoose', () => {
       async save() { if (!list().includes(this)) list().push(this); }
       static find = (filter: any) => query(found(filter));
       static findOne = (filter: any) => query(found(filter), true);
+      static updateOne = async (filter: any, { $set }: any) => { Object.assign(found(filter)[0] ?? {}, $set); };
       static deleteMany = async ({ _id: { $in: ids } }: any) => { mockLists[name] = list().filter((doc) => !ids.includes(doc._id)); };
     };
   };
@@ -72,15 +73,31 @@ describe('llm_memory_depth', () => {
     expect(await db.getConversationHistory(1)).toEqual([]);
   });
 
-  it('still tells when somebody last wrote, for auto_close_after_days', async () => {
-    expect(await db.getLastActivity(1)).toBeNull();
-    cache.config.llm_memory_depth = 0;
-    await db.recordAnalyticsEvent('ticket_created', 1);
-    await write('text');
-    const [{ timestamp }] = mockLists.AnalyticsEvent;
-    expect(await db.getLastActivity(1)).toEqual(timestamp);
-    await db.recordAnalyticsEvent('ticket_escalated', 1);
-    expect(await db.getLastActivity(1)).toEqual(timestamp);
+  describe('with 0, for auto_close_after_days', () => {
+    const ticket = () => mockLists.bot_undefined_[0];
+    beforeEach(async () => {
+      cache.config.llm_memory_depth = 0;
+      await new (db.Supportee as any)({ ticketId: 1, status: 'open' }).save();
+    });
+
+    it('goes by the statistics for a ticket of an earlier version', async () => {
+      expect(await db.getLastActivity(ticket())).toBeNull();
+      await db.recordAnalyticsEvent('ticket_created', 1);
+      const [{ timestamp }] = mockLists.AnalyticsEvent;
+      await db.recordAnalyticsEvent('ticket_escalated', 1);
+      expect(await db.getLastActivity(ticket())).toEqual(timestamp);
+    });
+
+    it.each([
+      ['a message', () => db.addTicketMessage(1, 'user', '77', 'text')],
+      ['a file of an album', () => db.addAlbumMessage(1, '77', 'a', '[photo]', '')],
+      ['an internal note', () => db.addInternalNote(1, '11', 'note')],
+    ])('notes %s, although it stores no text', async (_name, act) => {
+      const start = Date.now();
+      await act();
+      expect((await db.getLastActivity(ticket())).getTime()).toBeGreaterThanOrEqual(start);
+      expect(texts()).toEqual([]);
+    });
   });
 });
 

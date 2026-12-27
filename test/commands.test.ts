@@ -17,7 +17,7 @@ jest.mock('../src/db', () => ({
   ban: jest.fn().mockResolvedValue(undefined),
   reopen: jest.fn().mockResolvedValue(undefined), // Add reopen mock (async)
   add: jest.fn().mockResolvedValue(undefined),    // Add add mock (async)
-  addTicketMessage: jest.fn().mockResolvedValue(undefined),
+  touch: jest.fn(), addTicketMessage: jest.fn().mockResolvedValue(undefined),
   recordAnalyticsEvent: jest.fn().mockResolvedValue(undefined),
 }));
 

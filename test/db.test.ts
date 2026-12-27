@@ -152,6 +152,7 @@ describe('Database Module', () => {
         ticketId: 701,
         status: 'open',
         category: 'support',
+        last_activity_at: expect.any(Date),
       });
       expect(mockFindOneAndReplace).not.toHaveBeenCalled();
     });

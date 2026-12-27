@@ -145,6 +145,15 @@ function parsePrivateButton(data = ''): PrivateButton | null {
 }
 
 /**
+ * Whether the message a button belongs to has this button. Telegram leaves the keyboard out
+ * when the message is no longer available to the bot.
+ */
+function isOnMessage({ data, message }: Context['callbackQuery']): boolean {
+  const keyboard = message?.reply_markup?.inline_keyboard;
+  return !keyboard || keyboard.flat().some((button) => button.callback_data === data);
+}
+
+/**
  * Asks Telegram whether a person is in one of the staff groups of a ticket.
  *
  * @returns null when Telegram does not tell, for example because the group hides its members.
@@ -244,7 +253,7 @@ async function callbackQuery(ctx: Context) {
     return;
   }
 
-  const button = parsePrivateButton(data);
+  const button = isOnMessage(ctx.callbackQuery) ? parsePrivateButton(data) : null;
   const ticket = button && await db.findTicket(Number(button.ticketid));
   const staffId = ticket && await privateChatStaff(ctx, button, ticket);
   if (!staffId) {

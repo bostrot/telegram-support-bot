@@ -34,7 +34,7 @@ const mockTickets = [
 ].map((ticket) => ({ ...ticket, messenger: 'telegram', status: 'open' }));
 const mockFind = (id: unknown) => mockTickets.find((ticket) => ticket.ticketId === Number(id)) ?? null;
 jest.mock('../src/db', () => ({
-  checkBan: jest.fn(), add: jest.fn(), open: jest.fn().mockResolvedValue([]), addTicketMessage: jest.fn(),
+  checkBan: jest.fn(), add: jest.fn(), open: jest.fn().mockResolvedValue([]), touch: jest.fn(), addTicketMessage: jest.fn(),
   reopen: jest.fn(), closeAll: jest.fn(), getAllUsers: jest.fn().mockResolvedValue([{ userid: '77', messenger: 'telegram' }]),
   addTags: jest.fn(), addInternalNote: jest.fn(), getInternalNotes: jest.fn().mockResolvedValue([]),
   getConversationHistory: jest.fn().mockResolvedValue([]),

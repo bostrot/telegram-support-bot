@@ -36,6 +36,8 @@ export interface ISupportee extends mongoose.Document {
   // Analytics fields
   first_response_at: Date | null;
   closed_at: Date | null;
+  /** When something last happened in the ticket (see `touch`); unset in tickets of earlier versions. */
+  last_activity_at?: Date;
   /** Staff members with a private chat about this ticket ("Reply private"). */
   private_staff: string[];
   // Alias of ticketId (schema `alias: 'id'`); no longer declared on mongoose.Document in v9
@@ -58,6 +60,7 @@ export const SupporteeSchema = new mongoose.Schema<ISupportee>({
   sentiment_score: { type: Number, default: null },
   first_response_at: { type: Date, default: null },
   closed_at: { type: Date, default: null },
+  last_activity_at: { type: Date, required: false },
   private_staff: { type: [String], default: [] },
 });
 
@@ -196,6 +199,19 @@ export async function findTicket(ticketId: number): Promise<ISupportee | null> {
   return await Supportee.findOne({ ticketId }) as ISupportee | null;
 }
 
+/**
+ * Notes that something happened in a ticket, so that auto_close_after_days leaves it open.
+ * Everything a user writes and everything that reaches staff or the user must call this:
+ * the conversation memory may be turned off and the statistics do not count everything.
+ */
+export async function touch(ticketId: number): Promise<void> {
+  try {
+    await Supportee.updateOne({ ticketId }, { $set: { last_activity_at: new Date() } });
+  } catch (err) {
+    log.error('DB touch error:', err);
+  }
+}
+
 /** Remembers for whom the bot opened a private chat about a ticket. */
 export async function addPrivateStaff(ticketId: number, staffId: string): Promise<void> {
   await Supportee.updateOne({ ticketId }, { $addToSet: { private_staff: staffId } });
@@ -235,7 +251,7 @@ export const addNewTicket = async (
   messenger: string,
 ): Promise<number> => {
   const ticketId = await getNextTicketId();
-  const doc: mongoose.AnyObject = { userid, messenger, ticketId, status: 'open', category: category ?? null };
+  const doc: mongoose.AnyObject = { userid, messenger, ticketId, status: 'open', category: category ?? null, last_activity_at: new Date() };
   await Supportee.create(doc);
   return ticketId;
 };
@@ -287,7 +303,7 @@ export const reopen = async (userid: any, category: string, messenger: string) =
     $or: [{ userid: userid }, { ticketId: userid }],
     ...(category && { category }),
   };
-  await Supportee.updateMany(query, { $set: { status: 'open' } });
+  await Supportee.updateMany(query, { $set: { status: 'open', last_activity_at: new Date() } });
 };
 
 export const addIdAndName = async (
@@ -329,7 +345,7 @@ export const add = async (
   } else if (status === 'open') {
     const ticketId = await getNextTicketId();
     const filter: LooseFilter = { messenger, userid };
-    const doc: mongoose.AnyObject = { userid, messenger, ticketId, status, category };
+    const doc: mongoose.AnyObject = { userid, messenger, ticketId, status, category, last_activity_at: new Date() };
     result = await Supportee.findOneAndReplace(
       filter,
       doc,
@@ -397,6 +413,7 @@ export async function addTicketMessage(
   text: string,
   album?: string,
 ): Promise<void> {
+  await touch(ticketId);
   try {
     const depth = memoryDepth();
     if (depth > 0) await new TicketMessage({ ticketId, sender, sender_id: senderId, text, album }).save();
@@ -432,7 +449,9 @@ export async function addAlbumMessage(
     const entry = await TicketMessage.findOne({ ticketId, album });
     if (!entry) {
       await addTicketMessage(ticketId, 'user', senderId, `${file} ${caption}`.trim(), album);
-    } else if (caption) {
+    } else {
+      await touch(ticketId);
+      if (!caption) return;
       entry.text = `${entry.text} ${caption}`;
       await entry.save();
     }
@@ -490,16 +509,16 @@ export async function isNewTicket(ticketId: number): Promise<boolean> {
 }
 
 /**
- * When a user or staff last wrote in a ticket, or null when nothing is known. The
- * conversation memory alone does not tell: it may be turned off.
+ * When something last happened in a ticket, or null when nothing is known. For tickets of
+ * earlier versions, which did not note it, the memory and the statistics tell.
  */
-export async function getLastActivity(ticketId: number): Promise<Date | null> {
+export async function getLastActivity({ ticketId, last_activity_at: noted }: ISupportee): Promise<Date | null> {
   const newest = { timestamp: -1 } as const;
   const [message, event] = await Promise.all([
     TicketMessage.findOne({ ticketId }).sort(newest),
     AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'staff_reply'] } }).sort(newest),
   ]);
-  const latest = Math.max(message?.timestamp.getTime() ?? 0, event?.timestamp.getTime() ?? 0);
+  const latest = Math.max(noted?.getTime() ?? 0, message?.timestamp.getTime() ?? 0, event?.timestamp.getTime() ?? 0);
   return latest > 0 ? new Date(latest) : null;
 }
 
@@ -532,6 +551,7 @@ export async function addInternalNote(
   authorId: string,
   text: string,
 ): Promise<void> {
+  await touch(ticketId);
   try {
     const note = new InternalNote({ ticketId, author_id: authorId, text });
     await note.save();
