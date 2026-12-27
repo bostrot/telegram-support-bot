@@ -54,7 +54,13 @@ async function burst(updates: Record<string, unknown>[]): Promise<ApiCall[]> {
   calls.length = 0;
   let id = 1e6;
   for (const update of updates) await bot.handleUpdate({ update_id: id++, ...update } as never);
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  // Done once nothing was sent for a number of turns of the event loop. Turns rather than
+  // time, because on a busy machine the handlers are slowed down just as much.
+  for (let quiet = 0, seen = 0; quiet < 60; quiet++) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    if (calls.length !== seen) quiet = 0;
+    seen = calls.length;
+  }
   return [...calls];
 }
 const inStaffChat = (sent: ApiCall[]) => sent.filter((c) => String(c.payload.chat_id) === '-100');
