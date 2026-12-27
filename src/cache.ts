@@ -5,7 +5,6 @@ import { defaultMongoUri } from './defaults';
 import { NUMBER_DEFAULTS, checkConfigValues, readConfigFile } from './configfile';
 
 const cache: Cache = {
-  userId: '',
   ticketIDs: {},
   ticketStatus: {},
   ticketSent: {},

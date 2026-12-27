@@ -7,9 +7,10 @@ import { ISupportee } from './db';
 import { Autoreply } from './interfaces';
 import * as log from './logger'
 import * as triage from './triage';
-import * as webhooks from './webhooks';
 import * as workflows from './workflows';
 import { userRefCodeLine } from './refcode';
+import { countMessage } from './spam';
+import { announce, countForStatistics, remember } from './usermessage';
 
 const TIME_BETWEEN_CONFIRMATION_MESSAGES = 86400000; // 24 hours
 
@@ -26,7 +27,8 @@ function formatMessageAsTicket(
   ctx: Context,
   autoReplyInfo?: any,
 ): string {
-  const { config, userId } = cache;
+  const { config } = cache;
+  const userId = ctx.message.from.id;
   let name = `[${esc(ctx.message.from.first_name,)}](tg://user?id=${userId})`;
   if (config.anonymous_tickets || config.staffchat_parse_mode === ParseMode.PLAINTEXT) {
     name = ctx.message.from.first_name;
@@ -166,9 +168,67 @@ async function autoReply(ctx: Context): Promise<boolean> {
   return false;
 }
 
+// Tickets whose triage is still running
+const inTriage = new Set<number>();
+
+/**
+ * Classifies the message with AI, stores the result in the ticket and puts it in front of
+ * the message for staff.
+ */
+async function triageMessage(ticket: ISupportee, ctx: Context): Promise<void> {
+  if (inTriage.has(ticket.ticketId)) return;
+  inTriage.add(ticket.ticketId);
+  try {
+    await triage.analyzeMessage(ctx.message.text, ticket.ticketId);
+  } finally {
+    inTriage.delete(ticket.ticketId);
+  }
+
+  // Refresh ticket data with triage results
+  const refreshedTicket = await db.getTicketById(ticket.ticketId, ctx.session.groupCategory);
+  if (!refreshedTicket) return;
+  (ctx.session as any).ticketData = {
+    priority: refreshedTicket.priority,
+    assigned_to: refreshedTicket.assigned_to,
+    tags: refreshedTicket.tags || [],
+  };
+
+  // Add triage prefix to the message for staff
+  const triagePrefix = triage.formatTriagePrefix({
+    category: refreshedTicket.triage_category,
+    priority: refreshedTicket.priority as import('./interfaces').TicketPriority,
+    summary: refreshedTicket.triage_summary || '',
+    sentimentScore: refreshedTicket.sentiment_score || 3,
+  });
+  // Prepend triage info to the formatted message by modifying context temporarily
+  if (triagePrefix) ctx.message.text = triagePrefix + ctx.message.text;
+}
+
+/**
+ * Does what every accepted text needs before it goes to staff: statistics, conversation
+ * memory and, for a new ticket, triage and the webhook. None of this depends on the spam
+ * limit, whose count may have started with a file.
+ */
+async function recordText(ticket: ISupportee, ctx: Context, autoReplyInfo?: string): Promise<void> {
+  // Store ticket data on session for formatting (priority, assignment, tags)
+  (ctx.session as any).ticketData = {
+    priority: ticket.priority,
+    assigned_to: ticket.assigned_to,
+    tags: ticket.tags || [],
+  };
+  if (autoReplyInfo) {
+    await remember(ticket, ctx, ctx.message.text);
+    return;
+  }
+  const isNew = await countForStatistics(ticket);
+  // A ticket opened by a file is classified by its first text
+  if (cache.config.auto_triage && (isNew || ticket.sentiment_score == null)) await triageMessage(ticket, ctx);
+  await remember(ticket, ctx, ctx.message.text);
+  if (isNew) await announce(ticket, ctx, ctx.message.text);
+}
+
 /**
  * Processes a ticket by sending confirmation and forwarding it to staff and group chats.
- * Integrates triage analysis, conversation memory logging, and webhook events.
  *
  * @param ticket - The ticket retrieved from the database.
  * @param ctx - Bot context.
@@ -182,50 +242,6 @@ async function processTicket(
   autoReplyInfo?: string,
 ) {
   const { config } = cache;
-
-  // Store ticket data on session for formatting (priority, assignment, tags)
-  (ctx.session as any).ticketData = {
-    priority: ticket.priority,
-    assigned_to: ticket.assigned_to,
-    tags: ticket.tags || [],
-  };
-
-  // Run AI triage analysis on new tickets
-  if (!autoReplyInfo && config.auto_triage) {
-    const userText = ctx.message.text;
-    await triage.analyzeMessage(userText, ticket.ticketId);
-
-    // Refresh ticket data with triage results
-    const refreshedTicket = await db.getTicketById(ticket.ticketId, ctx.session.groupCategory);
-    if (refreshedTicket) {
-      (ctx.session as any).ticketData = {
-        priority: refreshedTicket.priority,
-        assigned_to: refreshedTicket.assigned_to,
-        tags: refreshedTicket.tags || [],
-      };
-
-      // Add triage prefix to the message for staff
-      const triagePrefix = triage.formatTriagePrefix({
-        category: refreshedTicket.triage_category,
-        priority: refreshedTicket.priority as import('./interfaces').TicketPriority,
-        summary: refreshedTicket.triage_summary || '',
-        sentimentScore: refreshedTicket.sentiment_score || 3,
-      });
-      if (triagePrefix) {
-        // Prepend triage info to the formatted message by modifying context temporarily
-        ctx.message.text = triagePrefix + ctx.message.text;
-      }
-    }
-  }
-
-  // Log conversation memory
-  await db.addTicketMessage(ticket.ticketId, 'user', ctx.from.id.toString(), ctx.message.text);
-
-  // Fire webhook for ticket creation (only on first message)
-  if (!autoReplyInfo) {
-    await webhooks.webhooks.ticketCreated(ticket.ticketId, ctx.from.id.toString(), ctx.message.text.substring(0, 200));
-    await db.recordAnalyticsEvent('ticket_created', ticket.ticketId, null);
-  }
 
   // Send confirmation if applicable
   if (
@@ -297,34 +313,29 @@ async function chat(ctx: Context, chat: { id: string }) {
     return;
   }
 
-  cache.userId = ctx.message.from.id;
+  // Kept in this call: other users' messages are handled at the same time
+  const userId = ctx.message.from.id;
   const isAutoReply = await autoReply(ctx);
   if (isAutoReply && !config.show_auto_replied) return;
   const autoReplyInfo = isAutoReply ? config.language.automatedReplySent : undefined;
 
   // Ensure the user's ticket is tracked
-  if (cache.ticketIDs[cache.userId] === undefined) {
-    cache.ticketIDs[cache.userId] = cache.userId;
+  if (cache.ticketIDs[userId] === undefined) {
+    cache.ticketIDs[userId] = userId;
   }
-  cache.ticketStatus[cache.userId] = true;
+  cache.ticketStatus[userId] = true;
 
-  // If no ticket has been sent yet, fetch from DB and set up spam timer
-  const sentCount = cache.ticketSent[cache.userId];
-  if (sentCount === undefined) {
+  const verdict = countMessage(ctx);
+  if (verdict === 'first') {
     const ticket = await db.getTicketByUserId(chat.id, ctx.session.groupCategory);
     if (ticket) {
+      await recordText(ticket, ctx, autoReplyInfo);
       await processTicket(ticket, ctx, chat.id, autoReplyInfo);
     }
-
-    // Prevent multiple notifications for a period defined by spam_time
-    setTimeout(() => {
-      delete cache.ticketSent[cache.userId];
-    }, config.spam_time);
-    cache.ticketSent[cache.userId] = 0;
-  } else if (sentCount < config.spam_cant_msg) {
-    cache.ticketSent[cache.userId] = sentCount + 1;
-    const ticket = await db.getTicketByUserId(cache.userId, ctx.session.groupCategory);
+  } else if (verdict === 'ok') {
+    const ticket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
     if (!ticket) return;
+    await recordText(ticket, ctx, autoReplyInfo);
     sendMessage(
       config.staffchat_id,
       config.staffchat_type,
@@ -345,13 +356,12 @@ async function chat(ctx: Context, chat: { id: string }) {
         ),
       ).catch(log.error);
     }
-  } else if (sentCount === config.spam_cant_msg) {
-    cache.ticketSent[cache.userId] = sentCount + 1;
+  } else if (verdict === 'limit') {
     sendMessage(chat.id, ctx.messenger, config.language.blockedSpam).catch(log.error);
   }
 
   // Log the ticket message for debugging
-  const logTicket = await db.getTicketByUserId(cache.userId, ctx.session.groupCategory);
+  const logTicket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
   if (logTicket) {
     log.info(
       formatMessageAsTicket(

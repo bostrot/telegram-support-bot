@@ -101,6 +101,9 @@ const AnalyticsEventSchema = new mongoose.Schema<IAnalyticsEvent>({
   metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
 });
 
+// Looked up for every message of a user (isNewTicket)
+AnalyticsEventSchema.index({ ticketId: 1, timestamp: -1 });
+
 const AnalyticsEvent = mongoose.model('AnalyticsEvent', AnalyticsEventSchema);
 
 export interface IInternalNote extends mongoose.Document {
@@ -138,14 +141,20 @@ export async function connect() {
 
 /** Methods **/
 
+// Highest number handed out by this process; it may not be saved yet
+let lastTicketId = 0;
+
 export const getNextTicketId = async () => {
   const lastEntry = await Supportee.findOne()
     .sort({ ticketId: -1 })
     .select('ticketId');
-  const dbMax = lastEntry ? lastEntry.ticketId : 0;
+  const dbMax = lastEntry?.ticketId || 0;
   // Use the higher of DB max or recovery baseline (from chat history scan) to prevent collisions on DB loss
   const baseline = Math.max(dbMax, cache.recoveryBaseline);
-  return baseline + 1;
+  // Users writing at the same moment must not get the same number: it is unique in the
+  // database, so all but one of their messages would be lost
+  lastTicketId = Math.max(baseline, lastTicketId) + 1;
+  return lastTicketId;
 };
 
 export async function check(
@@ -425,6 +434,20 @@ export async function recordAnalyticsEvent(
     await event.save();
   } catch (err) {
     log.error('DB recordAnalyticsEvent error:', err);
+  }
+}
+
+/**
+ * Whether a ticket has no user message yet, or none since it was closed.
+ */
+export async function isNewTicket(ticketId: number): Promise<boolean> {
+  try {
+    const last = await AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'ticket_closed'] } })
+      .sort({ timestamp: -1, _id: -1 });
+    return last?.type !== 'ticket_created';
+  } catch (err) {
+    log.error('DB isNewTicket error:', err);
+    return false;
   }
 }
 

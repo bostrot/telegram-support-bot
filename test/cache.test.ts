@@ -17,7 +17,6 @@ describe('Cache Module', () => {
   });
 
   it('should have default cache structure', () => {
-    expect(cache).toHaveProperty('userId');
     expect(cache).toHaveProperty('ticketIDs');
     expect(cache).toHaveProperty('ticketStatus');
     expect(cache).toHaveProperty('ticketSent');
@@ -26,7 +25,6 @@ describe('Cache Module', () => {
   });
 
   it('should initialize with correct default values', () => {
-    expect(typeof cache.userId).toBe('number');
     expect(Array.isArray(cache.ticketIDs)).toBe(true);
     expect(Array.isArray(cache.ticketStatus)).toBe(true);
     expect(Array.isArray(cache.ticketSent)).toBe(true);
@@ -47,12 +45,12 @@ describe('Cache Module', () => {
   });
 
   it('should allow modification of cache properties', () => {
-    const originalUserId = cache.userId;
-    cache.userId = 'test123';
-    expect(cache.userId).toBe('test123');
-    
+    const originalBaseline = cache.recoveryBaseline;
+    cache.recoveryBaseline = 12;
+    expect(cache.recoveryBaseline).toBe(12);
+
     // Reset for other tests
-    cache.userId = originalUserId;
+    cache.recoveryBaseline = originalBaseline;
   });
 
   it('should allow adding items to arrays', () => {

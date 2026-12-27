@@ -42,7 +42,6 @@ jest.mock('../src/cache', () => ({
     ticketStatus: [],
     ticketSent: [],
     io: { to: jest.fn().mockReturnValue({ emit: jest.fn() }) },
-    userId: 123,
     staffMembers: new Map(),
     mutedTickets: new Set(),
     recoveryBaseline: 0,

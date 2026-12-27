@@ -5,7 +5,7 @@ staffchat_type: 'telegram'
 staffchat_parse_mode: 'MarkdownV2'
 owner_id: 'YOUR_TELEGRAM_ID'
 
-spam_cant_msg: 5 # messages a user may send within spam_time before getting the blockedSpam reply (default 5)
+spam_cant_msg: 5 # messages and files (an album counts once) a user may send within spam_time before getting the blockedSpam reply (default 5)
 spam_time: 300000 # time window in milliseconds, as a plain number (not 5 * 60 * 1000); default 300000 = 5 minutes
 
 # example for custom connection to mongodb from config file (up from 4.2.2 version), uncomment if you don't using docker environments.

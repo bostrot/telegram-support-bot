@@ -1,4 +1,5 @@
 import cache from './cache';
+import { resetSpamLimit } from './spam';
 import * as middleware from './middleware';
 import * as db from './db';
 import { Context } from './interfaces';
@@ -259,7 +260,7 @@ async function chat(ctx: Context) {
     `${cache.config.language.msg_sent} ${esc(name)}`,
   ).catch(log.error);
   log.info(`Answer by @${ctx.from.username ?? '-'} (${ctx.from.id}) to ${ticket.userid} (${name}) on #T${ticketId}: ${staffMessage}`);
-  delete cache.ticketSent[ticketId];
+  resetSpamLimit(ticket.userid);
 
   // Mirror the reply to the parent category group if configured
   await forwardReplyToParent(ctx, ticket, staffMessage);

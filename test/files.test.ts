@@ -24,7 +24,6 @@ jest.mock('../src/cache', () => ({
     spam_cant_msg: 5,
   },
   ticketSent: {},
-  userId: '',
 }));
 
 import * as files from '../src/files';
@@ -35,7 +34,6 @@ describe('Files Module', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     cache.ticketSent = {};
-    cache.userId = '';
     mockGetTicketByUserId.mockResolvedValue(null);
   });
 
@@ -132,7 +130,6 @@ describe('Files Module', () => {
       expect(result).toBeDefined();
       expect(typeof result).toBe('string');
       expect(result).toContain('John');
-      expect(cache.userId).toBe('user123');
     });
 
     it('should return undefined for non-private chats', () => {

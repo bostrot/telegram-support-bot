@@ -341,7 +341,6 @@ export interface SocketTo {
 }
 
 export interface Cache {
-  userId: string;
   ticketIDs: Record<string, string | number>;
   ticketStatus: Record<string, boolean>;
   ticketSent: Record<string, number | undefined>;
@@ -397,6 +396,8 @@ export class Context {
     getFile?: any;
     caption: string;
     message_thread_id?: number;
+    /** Telegram: the same for all files of an album. */
+    media_group_id?: string;
     sticker?: { file_id: string };
   } = {} as Context['message'];
   /** Set for `edited_message` updates (grammY exposes it as ctx.editedMessage). */
