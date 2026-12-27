@@ -16,7 +16,6 @@ export interface SessionData {
   group: string;
   groupAdmin: string | boolean | null | undefined;
   staffRole?: 'admin' | 'supervisor' | 'agent';
-  getSessionKey: (ctx: Context) => string | null;
 }
 
 export interface Autoreply {
@@ -163,6 +162,8 @@ export interface Language {
   prvChatEnd: string;
   prvChatOpenedCustomer: string;
   instructionsSent: string;
+  /** Shown when the bot may not write to the staff member who pressed "Reply private". */
+  prvChatStartFirst: string;
   openTickets: string;
   support: string;
   prvChatOnly: string;
