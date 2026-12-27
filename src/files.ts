@@ -3,7 +3,7 @@ import cache from './cache';
 import { buildInlineKeyboard, reply, sendMessage, strictEscape } from './middleware';
 import * as staff from './staff';
 import * as team from './team';
-import { Addon, Context } from './interfaces';
+import { Addon, Context, Messenger } from './interfaces';
 import * as log from './logger'
 import { userRefCodeLine } from './refcode';
 import { oneAtATime } from './queue';
@@ -58,26 +58,81 @@ interface OutgoingFile {
 }
 
 /**
+ * What goes with a file: the text its sender wrote and, for staff, the ticket header.
+ */
+interface Caption {
+  header?: string;
+  text: string;
+}
+
+// Limits of Telegram
+const MAX_CAPTION = 1024;
+const MAX_TEXT = 4096;
+
+/** Splits a text into parts of at most `size` characters, between words where possible. */
+function splitText(text: string, size: number): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > size) {
+    const space = Math.max(rest.lastIndexOf(' ', size), rest.lastIndexOf('\n', size));
+    let end = space > 0 ? space : size;
+    // Do not cut an emoji in half
+    if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
+    parts.push(rest.slice(0, end));
+    rest = rest.slice(end);
+  }
+  return [...parts, rest];
+}
+
+/**
  * Sends a file with its caption to a chat.
  *
- * @returns The id of the sent message, or null when the file could not be sent.
+ * @returns The id of the sent file, or null when it or its caption could not be sent.
  */
 async function sendFile(
   { type, bot, fileId }: OutgoingFile,
   chatId: string | number,
   messenger: string,
-  caption: string,
+  { header = '', text }: Caption,
   replyMarkup: object = {},
 ): Promise<string | null> {
   const send = bot[SEND_METHODS[type]];
   if (!send) return null;
+  const caption = header ? `${header}\n\n\n${text}` : text;
   // Stickers and round videos cannot carry a caption: send the file, then the caption as text (#107)
   if (type === 'sticker' || type === 'video_note') {
     const messageId = (await send.call(bot, chatId, fileId)) as string | null;
     if (messageId && caption.trim()) sendMessage(chatId, messenger, caption).catch(log.error);
     return messageId ?? null;
   }
-  return ((await send.call(bot, chatId, fileId, { caption, reply_markup: replyMarkup })) as string | null) ?? null;
+
+  const tooLong = messenger === Messenger.TELEGRAM && caption.length > MAX_CAPTION;
+  const options = { caption: tooLong ? header : caption, reply_markup: replyMarkup };
+  const messageId = ((await send.call(bot, chatId, fileId, options)) as string | null) ?? null;
+  if (!messageId || !tooLong) return messageId;
+
+  // The user's text follows in messages of its own, each with the header so staff can reply to it
+  const start = header ? `${header}\n\n` : '';
+  try {
+    for (const part of splitText(text, MAX_TEXT - start.length)) {
+      await sendMessage(chatId, messenger, start + part, {});
+    }
+    return messageId;
+  } catch (err) {
+    log.error('Could not send a long caption:', err);
+    return null;
+  }
+}
+
+/**
+ * The id of a received file. Telegram's is part of the message; asking Telegram for the
+ * file (getFile) fails above 20 MB, while sending it on by its id has no such limit.
+ */
+async function receivedFileId(type: FileType, ctx: Context): Promise<string> {
+  const media = (ctx.message as unknown as Record<string, unknown>)[type];
+  // A photo comes in several sizes, the largest one last
+  const file = (Array.isArray(media) ? media[media.length - 1] : media) as { file_id: string } | undefined;
+  return file?.file_id ?? ((await ctx.getFile()) as { file_id: string }).file_id;
 }
 
 /**
@@ -97,7 +152,7 @@ async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
  */
 async function sendPrivateFile(file: OutgoingFile, ctx: Context): Promise<void> {
   const { userid, name } = ctx.session.modeData;
-  const sent = await sendFile(file, userid, ctx.messenger, ctx.message.caption || '', replyMarkup(ctx));
+  const sent = await sendFile(file, userid, ctx.messenger, { text: ctx.message.caption || '' }, replyMarkup(ctx));
   confirmToStaff(ctx, sent, name);
 }
 
@@ -130,7 +185,7 @@ async function answerWithFile(file: OutgoingFile, ctx: Context): Promise<void> {
     return;
   }
 
-  const sent = await sendFile(file, ticket.userid, ticket.messenger, caption);
+  const sent = await sendFile(file, ticket.userid, ticket.messenger, { text: caption });
   confirmToStaff(ctx, sent, staff.customerName(ctx, ticket));
 }
 
@@ -152,24 +207,34 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
 
   const { ticketId } = ticket;
   const paddedId = ticketId.toString().padStart(6, '0');
-  const caption = `${config.language.ticket} #T${paddedId} ${userInfo}\n${message.caption || ''}`;
+  const caption = {
+    header: `${config.language.ticket} #T${paddedId} ${userInfo.trimEnd()}`,
+    text: message.caption || '',
+  };
 
+  let delivered: boolean;
   // A new Telegram session has an empty userid: only an open private chat sets one
   if (session.modeData?.userid) {
-    await sendFile(file, session.modeData.userid, ctx.messenger, caption, replyMarkup(ctx));
+    delivered = Boolean(await sendFile(file, session.modeData.userid, ctx.messenger, caption, replyMarkup(ctx)));
   } else {
-    const messageId = await sendFile(file, config.staffchat_id, config.staffchat_type, caption);
+    const group = categoryGroup(ctx);
+    // Same buttons as for texts
+    const buttons = config.allow_private
+      ? buildInlineKeyboard(ctx.from.id, message.from.first_name, session.groupCategory, ticketId)
+      : {};
+    const [messageId, groupMessageId] = await Promise.all([
+      sendFile(file, config.staffchat_id, config.staffchat_type, caption),
+      group ? sendFile(file, group, ticket.messenger, caption, buttons) : null,
+    ]);
     if (messageId) {
       db.addIdAndName(ticketId, messageId, message.from.first_name);
     }
-    const group = categoryGroup(ctx);
-    if (group) {
-      // Same buttons as for texts
-      const buttons = config.allow_private
-        ? buildInlineKeyboard(ctx.from.id, message.from.first_name, session.groupCategory, ticketId)
-        : {};
-      sendFile(file, group, ticket.messenger, caption, buttons).catch(log.error);
-    }
+    delivered = Boolean(messageId || groupMessageId);
+  }
+
+  if (!delivered) {
+    sendMessage(ctx.chat.id, ctx.messenger, config.language.notDelivered, {}).catch(log.error);
+    return;
   }
 
   // Send confirmation message if enabled
@@ -195,7 +260,7 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   if (isGroup && !ctx.session.admin) return;
   if (!bot[SEND_METHODS[type as FileType]]) return;
 
-  const { file_id: fileId } = (await ctx.getFile()) as { file_id: string };
+  const fileId = await receivedFileId(type as FileType, ctx);
   const file: OutgoingFile = { type: type as FileType, bot, fileId };
   if (isGroup) {
     await answerWithFile(file, ctx);

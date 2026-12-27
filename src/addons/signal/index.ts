@@ -127,7 +127,7 @@ class SignalAddon implements Addon {
   private async sendFile(chatId: string | number, fileId: any, caption: string = ''): Promise<string | null> {
     // The attachment ID comes from an incoming message and becomes part of the URL
     if (!isValidAttachmentId(fileId)) {
-      log.error(`Signal: Ignoring invalid attachment ID ${fileId}`);
+      log.error('Signal: Ignoring an invalid attachment ID');
       return null;
     }
     try {
@@ -150,10 +150,10 @@ class SignalAddon implements Addon {
       });
       // Delete the temporary downloaded attachment
       await this.axiosInstance.delete(`/${ATTACHMENTS_ENDPOINT}/${encodeURIComponent(fileId)}`);
-      log.info(`Signal file ${fileId} sent successfully.`);
+      log.info('Signal file sent successfully.');
       return response.data.timestamp;
     } catch (error) {
-      log.error(`Error sending Signal file ${fileId}:`, error);
+      log.error('Error sending Signal file:', error);
       if (this.errorHandler) this.errorHandler(error);
       return null;
     } finally {

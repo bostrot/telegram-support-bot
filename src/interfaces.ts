@@ -148,6 +148,8 @@ export interface Language {
   from: string;
   language: string;
   msg_sent: string;
+  /** Tells users that their message or file did not reach staff. */
+  notDelivered: string;
   file_sent: string;
   /** Tells staff that a file did not reach the user. */
   file_not_sent: string;

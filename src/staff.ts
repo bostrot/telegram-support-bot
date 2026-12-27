@@ -266,7 +266,7 @@ async function chat(ctx: Context) {
     cache.config.staffchat_type,
     `${cache.config.language.msg_sent} ${esc(name)}`,
   ).catch(log.error);
-  log.info(`Answer by @${ctx.from.username ?? '-'} (${ctx.from.id}) to ${ticket.userid} (${name}) on #T${ticketId}: ${staffMessage}`);
+  log.info(`Answer to #T${ticketId}`);
   delete cache.ticketSent[ticketId];
 
   // Mirror the reply to the parent category group if configured

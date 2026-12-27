@@ -56,7 +56,7 @@ async function checkRights(
     hasPermission = false;
   }
   if (hasPermission) {
-    log.info(`Permission granted for @${ctx.from.username ?? '-'} (${ctx.from.id})`);
+    log.info('Permission granted');
   }
   return hasPermission;
 }

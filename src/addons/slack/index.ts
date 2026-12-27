@@ -41,7 +41,7 @@ class SlackAddon implements Addon {
     try {
       const channelId = this.resolveChannelId(chatId);
       if (!channelId) {
-        log.error(`Slack: Cannot resolve channel ID for ${chatId}`);
+        log.error('Slack: Cannot resolve the channel ID of a message');
         return null;
       }
 
@@ -65,7 +65,7 @@ class SlackAddon implements Addon {
         return null;
       }
 
-      log.info(`Slack message sent to ${channelId}`);
+      log.info('Slack message sent');
       return response.data.ts;
     } catch (error) {
       log.error('Error sending Slack message:', error);
@@ -95,7 +95,7 @@ class SlackAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Slack photo sent to ${channelId}`);
+      log.info('Slack photo sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Slack photo:', error);
@@ -124,7 +124,7 @@ class SlackAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Slack document sent to ${channelId}`);
+      log.info('Slack document sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Slack document:', error);
@@ -153,7 +153,7 @@ class SlackAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Slack video sent to ${channelId}`);
+      log.info('Slack video sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Slack video:', error);

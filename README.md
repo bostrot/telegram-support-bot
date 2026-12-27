@@ -23,7 +23,7 @@
 
 When a user sends a message to the support bot it creates a ticket which is forwarded to the staff group. Any admin in the staff group can answer that ticket by replying to it. Salutation is added automatically. Photos, files, voice notes, audio and round video messages are forwarded too. Messages that can't be forwarded (locations, contacts, polls, dice …) get a short reply telling the user what to send instead (`language.unsupportedMessage`, `''` to turn it off).
 
-If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives.
+If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives. A caption that gets too long with the ticket header follows the file as a text message. If a message or file reaches neither the staff chat nor the category group, the user is told (`language.notDelivered`) instead of getting the confirmation message.
 
 **Ticketing**
 - [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note

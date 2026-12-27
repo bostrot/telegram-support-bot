@@ -73,7 +73,7 @@ class DiscordAddon implements Addon {
     try {
       const channelId = this.resolveChannelId(chatId);
       if (!channelId) {
-        log.error(`Discord: Cannot resolve channel ID for ${chatId}`);
+        log.error('Discord: Cannot resolve the channel ID of a message');
         return null;
       }
 
@@ -91,7 +91,7 @@ class DiscordAddon implements Addon {
 
       const response = await this.axiosInstance.post(`/channels/${encodeURIComponent(channelId)}/messages`, payload);
 
-      log.info(`Discord message sent to ${channelId}`);
+      log.info('Discord message sent');
       return response.data.id;
     } catch (error) {
       const err = error as { response?: { data: unknown } };
@@ -117,7 +117,7 @@ class DiscordAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Discord photo sent to ${channelId}`);
+      log.info('Discord photo sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Discord photo:', error);
@@ -142,7 +142,7 @@ class DiscordAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Discord document sent to ${channelId}`);
+      log.info('Discord document sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Discord document:', error);
@@ -167,7 +167,7 @@ class DiscordAddon implements Addon {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
 
-      log.info(`Discord video sent to ${channelId}`);
+      log.info('Discord video sent');
       return 'uploaded';
     } catch (error) {
       log.error('Error sending Discord video:', error);

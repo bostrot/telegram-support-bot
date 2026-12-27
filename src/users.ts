@@ -230,8 +230,21 @@ async function processTicket(
     await db.recordAnalyticsEvent('ticket_created', ticket.ticketId, null);
   }
 
+  // Send ticket message to staff chat and, if a category was picked, to its group
+  const groupOptions = config.allow_private
+    ? {
+      parse_mode: 'none',
+      reply_markup: buildInlineKeyboard(ctx.from.id, ctx.message.from.first_name, ctx.session.groupCategory, ticket.ticketId),
+    }
+    : { parse_mode: config.parse_mode };
+  const { delivered, messageId } = await sendToStaff(ticket, ctx, autoReplyInfo, groupOptions);
+  if (messageId) {
+    db.addIdAndName(ticket.ticketId, messageId, ctx.message.from.first_name);
+  }
+
   // Send confirmation if applicable
   if (
+    delivered &&
     !autoReplyInfo &&
     config.autoreply_confirmation &&
     (ctx.session.lastContactDate === undefined ||
@@ -247,42 +260,36 @@ async function processTicket(
       userRefCodeLine(ticket.ticketId, ticket.messenger);
     sendMessage(chatId, ticket.messenger, confirmationMsg).catch(log.error);
   }
+}
 
-  // Send ticket message to staff chat
-  const messageId = await sendMessage(
-    config.staffchat_id,
-    config.staffchat_type,
-    formatMessageAsTicket(
-      ticket.ticketId,
-      ctx,
-      autoReplyInfo,
-    ),
-  );
-  if (messageId) {
-    db.addIdAndName(ticket.ticketId, messageId, ctx.message.from.first_name);
-  }
-
-  // If group flag is set and not the admin chat, forward to group chat
+/**
+ * Sends a user's text to the staff chat and to the group of the category they picked. When
+ * it reaches neither, the user is told, so that they do not wait for an answer.
+ */
+async function sendToStaff(
+  ticket: ISupportee,
+  ctx: Context,
+  autoReplyInfo?: string,
+  groupOptions?: object,
+): Promise<{ delivered: boolean; messageId: string | null }> {
+  const { config } = cache;
+  const text = formatMessageAsTicket(ticket.ticketId, ctx, autoReplyInfo);
+  // Telegram fails with an error, the other messengers answer null
+  const send = (chatId: string | number, messenger: string, options?: object) =>
+    sendMessage(chatId, messenger, text, ...(options ? [options] : [])).catch((err) => {
+      log.error('Could not send a message to staff:', err);
+      return null;
+    });
   const group = categoryGroup(ctx);
-  if (group) {
-    const groupOptions = config.allow_private
-      ? {
-        parse_mode: 'none',
-        reply_markup: buildInlineKeyboard(ctx.from.id, ctx.message.from.first_name, ctx.session.groupCategory, ticket.ticketId),
-      }
-      : { parse_mode: config.parse_mode };
-
-    sendMessage(
-      group,
-      ticket.messenger,
-      formatMessageAsTicket(
-        ticket.ticketId,
-        ctx,
-        autoReplyInfo,
-      ),
-      groupOptions,
-    ).catch(log.error);
+  const [messageId, groupMessageId] = await Promise.all([
+    send(config.staffchat_id, config.staffchat_type),
+    group ? send(group, ticket.messenger, groupOptions) : null,
+  ]);
+  const delivered = messageId !== null || groupMessageId !== null;
+  if (!delivered) {
+    sendMessage(ctx.chat.id, ctx.messenger, config.language.notDelivered, {}).catch(log.error);
   }
+  return { delivered, messageId };
 }
 
 /**
@@ -322,42 +329,14 @@ async function chat(ctx: Context, chat: { id: string }) {
   } else if (verdict === 'ok') {
     const ticket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
     if (!ticket) return;
-    sendMessage(
-      config.staffchat_id,
-      config.staffchat_type,
-      formatMessageAsTicket(
-        ticket.ticketId,
-        ctx,
-        autoReplyInfo,
-      ),
-    ).catch(log.error);
-    const group = categoryGroup(ctx);
-    if (group) {
-      sendMessage(
-        group,
-        ticket.messenger,
-        formatMessageAsTicket(
-          ticket.ticketId,
-          ctx,
-          autoReplyInfo,
-        ),
-      ).catch(log.error);
-    }
+    await sendToStaff(ticket, ctx, autoReplyInfo);
   } else if (verdict === 'limit') {
     sendMessage(chat.id, ctx.messenger, config.language.blockedSpam).catch(log.error);
   }
 
-  // Log the ticket message for debugging
+  // For debugging; what users write and who they are does not belong in the log
   const logTicket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
-  if (logTicket) {
-    log.info(
-      formatMessageAsTicket(
-        logTicket.ticketId,
-        ctx,
-        autoReplyInfo,
-      ),
-    );
-  }
+  if (logTicket) log.info(`Message for #T${logTicket.ticketId}`);
 }
 
 export { chat, findAutoReply };
