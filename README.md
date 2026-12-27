@@ -98,6 +98,12 @@ Staff commands (used in the staff group, mostly as a reply to a ticket):
 - `/ref <code>` – look up a ticket by the reference code a user quoted (needs `ticket_ref_codes`)
 - `/staff` – configured staff and roles · `/stats` – analytics · `/id` – your id and the group id
 
+All of this works in the main staff chat (`staffchat_id`) for every ticket. In the group of a
+category or sub-category, staff can only answer and change tickets of the categories that name
+this group, only as a reply to a message of the bot itself, and `/clear` and `/broadcast` are not
+available. Every member of such a group has these rights, so check who is in it. Give each
+category and sub-category its own name: a ticket is matched to its group by that name.
+
 User commands:
 
 - `/start` – tells the user how to use this bot
@@ -150,6 +156,12 @@ There are some breaking changes in the new versions. Please read the following i
 
 <details>
 <summary>click here to show</summary>
+
+### Upgrading from v6.4.0 or older
+
+- Category groups are limited to their own tickets. Before, their members could use commands such as `/ticket`, `/close` and `/ban` on tickets of other categories, and `/clear` and `/broadcast` for everything. Now they can only do so in the main staff chat (`staffchat_id`). Add people who need every ticket to that chat.
+- A `group_id` in quotes now counts as well. If yours are quoted, the members of these groups get staff rights for their category with this update; check who is in them.
+- If you rename a category, its existing tickets can only be answered in the main staff chat.
 
 ### Upgrading to v6.0.0
 

@@ -7,6 +7,7 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
+import { isTrustedReply, mayHandle } from './staffgroup';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -160,6 +161,7 @@ async function chat(ctx: Context) {
   const replyText = replyMsg.text || replyMsg.caption;
   const replyMessageId = ctx.message.external_reply?.message_id;
   if (!replyText && !replyMessageId) return;
+  if (!isTrustedReply(ctx)) return;
 
   let ticket: ISupportee | null = null;
   let ticketId: number = 0;
@@ -193,7 +195,7 @@ async function chat(ctx: Context) {
     }
   }
 
-  if (!ticket || !ticketId) {
+  if (!ticket || !ticketId || !mayHandle(ctx, ticket)) {
     middleware.reply(ctx, cache.config.language.ticketClosedError);
     return;
   }
