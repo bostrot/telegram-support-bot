@@ -23,10 +23,10 @@
 
 When a user sends a message to the support bot it creates a ticket which is forwarded to the staff group. Any admin in the staff group can answer that ticket by replying to it. Salutation is added automatically. Photos, files, voice notes, audio and round video messages are forwarded too. Messages that can't be forwarded (locations, contacts, polls, dice …) get a short reply telling the user what to send instead (`language.unsupportedMessage`, `''` to turn it off).
 
-If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives. A caption that gets too long with the ticket header follows the file as a text message. If a message or file reaches neither the staff chat nor the category group, the user is told (`language.notDelivered`) instead of getting the confirmation message.
+If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives. A caption that gets too long with the ticket header follows the file as a text message, and a text that gets too long is sent in several messages. If a message or file reaches neither the staff chat nor the category group, the user is told (`language.notDelivered`) instead of getting the confirmation message. Staff get `language.msg_sent` only when their answer arrived, otherwise `language.msg_not_sent`; the ticket then stays open, also with `auto_close_tickets`.
 
 **Ticketing**
-- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note
+- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note (an album as a whole, whichever file has the caption)
 - [x] MongoDB-backed open/closed tickets, reopen, ban/unban, anti-spam
 - [x] Categories and sub-categories routed to different staff groups
 - [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies. "Reply in private" (`allow_private`) opens it in the private chat between the bot and the person who pressed the button: what they write or send there goes to the user until they press "End". The staff chat itself is not affected
@@ -48,7 +48,7 @@ If Telegram can't parse the formatting of a text message (for example because a 
 
 **Analytics & integrations (v5)**
 - [x] `/stats`, daily summary posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off; `daily_summary_skip_empty: true` skips quiet days), CSAT rating survey on close
-- [x] Webhooks (`ticket.created`, `ticket.replied`, `ticket.closed`, `ticket.banned`, `csat.rated`, `ticket.escalated`) with HMAC signature
+- [x] Webhooks (`ticket.created`, `ticket.replied`, `ticket.closed`, `ticket.banned`, `csat.rated`, `ticket.escalated`) with HMAC signature. `ticket.created` comes once per ticket, whether it starts with a text or a file, and again when the user writes after it was closed
 - [x] Staff groups on Telegram _or_ Signal; embeddable web chat widget. Files are only passed on when user and staff use the same messenger; otherwise the sender is told that the file did not arrive
 - [x] Experimental Slack and Discord addons (text only)
 
@@ -92,11 +92,17 @@ Staff commands (used in the staff group, mostly as a reply to a ticket):
 - `/open` – list open tickets · `/close` – close a ticket · `/reopen` – reopen it · `/clear` – close all tickets
 - `/ban` / `/unban` – block or unblock a user
 - `/assign <telegram_id>` / `/unassign`, `/priority low|normal|high|urgent`, `/tag <tag>` / `/untag <tag>`, `/mute` / `/unmute`
-- `/note <text>` and `/notes` – internal notes (or start a reply with `!note` / `!internal`)
+- `/note <text>` and `/notes` – internal notes (or start a reply or the caption of a file with `!note` or `!internal`, in upper or lower case)
 - `/templates` – list canned responses, `/<key>` – send one as a reply
 - `/ticket <id>` – ticket details and last messages · `/broadcast <text>` – message every user (needs `allow_broadcast`)
 - `/ref <code>` – look up a ticket by the reference code a user quoted (needs `ticket_ref_codes`)
 - `/staff` – configured staff and roles · `/stats` – analytics · `/id` – your id and the group id
+
+All of this works in the main staff chat (`staffchat_id`) for every ticket. In the group of a
+category or sub-category, staff can only answer and change tickets of the categories that name
+this group, only as a reply to a message of the bot itself, and `/clear` and `/broadcast` are not
+available. Every member of such a group has these rights, so check who is in it. Give each
+category and sub-category its own name: a ticket is matched to its group by that name.
 
 User commands:
 
@@ -150,6 +156,12 @@ There are some breaking changes in the new versions. Please read the following i
 
 <details>
 <summary>click here to show</summary>
+
+### Upgrading from v6.4.0 or older
+
+- Category groups are limited to their own tickets. Before, their members could use commands such as `/ticket`, `/close` and `/ban` on tickets of other categories, and `/clear` and `/broadcast` for everything. Now they can only do so in the main staff chat (`staffchat_id`). Add people who need every ticket to that chat.
+- A `group_id` in quotes now counts as well. If yours are quoted, the members of these groups get staff rights for their category with this update; check who is in them.
+- If you rename a category, its existing tickets can only be answered in the main staff chat.
 
 ### Upgrading to v6.0.0
 

@@ -4,6 +4,7 @@ import * as middleware from './middleware';
 import { Context } from './interfaces';
 import * as log from './logger';
 import { categoryGroup } from './categorygroup';
+import { sendLongText } from './longtext';
 
 /**
  * Forwards an edited user message to the staff chat (forward_edited_messages, #147).
@@ -31,12 +32,12 @@ export async function handleEditedMessage(ctx: Context): Promise<boolean> {
   const name = config.anonymous_tickets
     ? msg.from.first_name
     : `[${esc(msg.from.first_name)}](tg://user?id=${userId})`;
-  const text = `${config.language.ticket} #T${paddedId} ${config.language.from} ${name} ${config.language.editedMessage}:\n\n${esc(msg.text)}`;
+  const format = (part: string) => `${config.language.ticket} #T${paddedId} ${config.language.from} ${name} ${config.language.editedMessage}:\n\n${esc(part)}`;
 
-  await middleware.sendMessage(config.staffchat_id, config.staffchat_type, text).catch(log.error);
+  await sendLongText(config.staffchat_id, config.staffchat_type, msg.text, format).catch(log.error);
   const group = categoryGroup(ctx);
   if (group) {
-    await middleware.sendMessage(group, ticket.messenger, text).catch(log.error);
+    await sendLongText(group, ticket.messenger, msg.text, format).catch(log.error);
   }
 
   await db.addTicketMessage(ticket.ticketId, 'user', userId, `[${config.language.editedMessage}] ${msg.text}`);

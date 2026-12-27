@@ -65,4 +65,27 @@ const fakectx: Context = {
   getFile: async (): Promise<unknown> => ({}),
 };
 
+/**
+ * The context of one message of a web chat visitor. Every message needs its own: visitors
+ * write at the same time, and a shared one would mix up who wrote what.
+ *
+ * @param socketId - The connection of the visitor.
+ * @param session - The session of this connection.
+ * @param text - What the visitor wrote.
+ */
+export function webContext(socketId: string, session: SessionData, text: string): Context {
+  const id = `WEB${socketId}`;
+  return {
+    ...fakectx,
+    session,
+    chat: {...fakectx.chat, id},
+    message: {
+      ...fakectx.message,
+      from: {...fakectx.message.from, id},
+      chat: {...fakectx.message.chat, id},
+      text,
+    },
+  };
+}
+
 export default fakectx;

@@ -1,13 +1,16 @@
 import * as db from './db';
 import cache from './cache';
-import { buildInlineKeyboard, reply, sendMessage, strictEscape } from './middleware';
+import { buildInlineKeyboard, privateButton, reply, sendMessage, strictEscape } from './middleware';
 import * as staff from './staff';
 import * as team from './team';
-import { Addon, Context, Messenger } from './interfaces';
+import { Addon, Context, Messenger, ModeData } from './interfaces';
 import * as log from './logger'
 import { userRefCodeLine } from './refcode';
 import { oneAtATime } from './queue';
-import { countMessage } from './spam';
+import { recordFile } from './usermessage';
+import { countMessage, resetSpamLimit } from './spam';
+import { collectAlbum } from './album';
+import { MAX_TEXT, splitText } from './longtext';
 import { categoryGroup } from './categorygroup';
 
 /**
@@ -19,7 +22,7 @@ import { categoryGroup } from './categorygroup';
 const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array<{ text: string; url?: string; callback_data?: string }>> } => {
   const { config } = cache;
   const { language, direct_reply: directReply } = config;
-  const { from, message, session } = ctx;
+  const { from, session } = ctx;
   const { modeData } = session;
   return {
     html: '',
@@ -32,7 +35,7 @@ const replyMarkup = (ctx: Context): { html: string; inline_keyboard: Array<Array
           }
           : {
             text: language.replyPrivate,
-            callback_data: `${from.id}---${message.from.first_name}---${modeData.category}---${modeData.ticketid}`,
+            callback_data: privateButton(from.id, modeData.ticketid),
           },
       ],
     ],
@@ -67,24 +70,8 @@ interface Caption {
   text: string;
 }
 
-// Limits of Telegram
+// Limit of Telegram
 const MAX_CAPTION = 1024;
-const MAX_TEXT = 4096;
-
-/** Splits a text into parts of at most `size` characters, between words where possible. */
-function splitText(text: string, size: number): string[] {
-  const parts: string[] = [];
-  let rest = text;
-  while (rest.length > size) {
-    const space = Math.max(rest.lastIndexOf(' ', size), rest.lastIndexOf('\n', size));
-    let end = space > 0 ? space : size;
-    // Do not cut an emoji in half
-    if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
-    parts.push(rest.slice(0, end));
-    rest = rest.slice(end);
-  }
-  return [...parts, rest];
-}
 
 /**
  * Sends a file with its caption to a chat.
@@ -142,27 +129,6 @@ async function receivedFileId(type: FileType, ctx: Context): Promise<string> {
   return file?.file_id ?? ((await ctx.getFile()) as { file_id: string }).file_id;
 }
 
-/**
- * Whether the sender is the staff side of an open private chat. The buttons carry the
- * ticket id along in both directions, so the customer is the one who owns the ticket.
- */
-async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
-  const { mode, modeData } = ctx.session;
-  if (mode !== 'private_reply' || !modeData?.userid) return false;
-  const ticket = await db.findTicket(Number(modeData.ticketid));
-  return String(ticket?.userid) !== String(ctx.message.from.id);
-}
-
-/**
- * Sends a file from staff to the customer of the open private chat. Like a text there, it
- * opens no ticket for the staff member and does not reveal their name (anonymous_replies).
- */
-async function sendPrivateFile(file: OutgoingFile, ctx: Context): Promise<void> {
-  const { userid, name } = ctx.session.modeData;
-  const sent = await sendFile(file, userid, ctx.messenger, { text: ctx.message.caption || '' }, replyMarkup(ctx));
-  confirmToStaff(ctx, sent, name);
-}
-
 /** Tells staff whether their file reached the user. */
 function confirmToStaff(ctx: Context, sent: string | null, name: string | null): void {
   const { language, autoreply_confirmation: confirm } = cache.config;
@@ -173,23 +139,80 @@ function confirmToStaff(ctx: Context, sent: string | null, name: string | null):
   }
 }
 
-// Albums that belong to an internal note
+/** A file staff sent, with the update it came in. */
+interface StaffFile {
+  file: OutgoingFile;
+  ctx: Context;
+}
+
+// Albums that belong to an internal note, in case a file arrives after the others
 const noteAlbums = new Set<string>();
 
 /**
- * Sends a file staff posted as the answer to a ticket to its user. Like a text, a file
- * that answers nothing stays in the group.
+ * Hands over a file staff sent, an album as a whole: only one of its files has the caption
+ * that may make it an internal note, and that is not always the first one.
  */
-async function answerWithFile(file: OutgoingFile, ctx: Context): Promise<void> {
-  const caption = ctx.message.caption || '';
-  const note = staff.internalNote(caption);
-  const album = ctx.message.media_group_id;
-  // Only the first file of an album has the caption; the others must stay internal as well
-  if (note !== null && album) {
-    noteAlbums.add(album);
-    setTimeout(() => noteAlbums.delete(album), 60_000).unref();
+async function withAlbum(staffFile: StaffFile, deliver: (files: StaffFile[]) => Promise<void>): Promise<void> {
+  const { message, chat } = staffFile.ctx;
+  if (!message.media_group_id) {
+    await deliver([staffFile]);
+    return;
   }
+  const album = `${chat.id}:${message.media_group_id}`;
+  if (noteAlbums.has(album)) return;
+  collectAlbum(album, staffFile, async (files) => {
+    if (noteOf(files) !== null) {
+      noteAlbums.add(album);
+      setTimeout(() => noteAlbums.delete(album), 60_000).unref();
+    }
+    await deliver(files);
+  });
+}
 
+/** The internal note in the captions of the files, or null when they are for the user. */
+function noteOf(files: StaffFile[]): string | null {
+  const notes = files.map(({ ctx }) => staff.internalNote(ctx.message.caption || '')).filter((note) => note !== null);
+  return notes.length > 0 ? [...new Set(notes)].filter(Boolean).join('\n') : null;
+}
+
+/** Sends files one after the other, so that they keep their order, and tells staff the result. */
+async function sendStaffFiles(
+  files: StaffFile[],
+  userId: string | number,
+  messenger: string,
+  name: string | null,
+  replyMarkup?: object,
+): Promise<boolean> {
+  let sent: string | null = null;
+  for (const { file, ctx } of files) {
+    sent = await sendFile(file, userId, messenger, { text: ctx.message.caption || '' }, replyMarkup);
+    if (!sent) break;
+  }
+  confirmToStaff(files[0].ctx, sent, name);
+  return Boolean(sent);
+}
+
+/**
+ * Sends files from staff to the customer of the open private chat. Like a text there, they
+ * open no ticket for the staff member and do not reveal their name (anonymous_replies).
+ */
+async function sendPrivateFiles(files: StaffFile[], { userid, name, ticketid }: ModeData, buttons: object): Promise<void> {
+  const [{ ctx }] = files;
+  const note = noteOf(files);
+  if (note !== null) {
+    await team.addInternalNoteCommand(ctx, Number(ticketid), note);
+    return;
+  }
+  await sendStaffFiles(files, userid, ctx.messenger, name, buttons);
+}
+
+/**
+ * Sends files staff posted as the answer to a ticket to its user. Like a text, a file that
+ * answers nothing stays in the group.
+ */
+async function answerWithFiles(files: StaffFile[]): Promise<void> {
+  // Any file of an album may carry the reply
+  const { ctx } = files.find((staffFile) => staffFile.ctx.message.reply_to_message) ?? files[0];
   const ticket = await staff.findRepliedTicket(ctx);
   if (ticket === undefined) return;
   if (!ticket) {
@@ -197,14 +220,14 @@ async function answerWithFile(file: OutgoingFile, ctx: Context): Promise<void> {
     return;
   }
 
+  const note = noteOf(files);
   if (note !== null) {
     await team.addInternalNoteCommand(ctx, ticket.ticketId, note);
     return;
   }
-  if (album && noteAlbums.has(album)) return;
-
-  const sent = await sendFile(file, ticket.userid, ticket.messenger, { text: caption });
-  confirmToStaff(ctx, sent, staff.customerName(ctx, ticket));
+  if (await sendStaffFiles(files, ticket.userid, ticket.messenger, staff.customerName(ctx, ticket))) {
+    resetSpamLimit(ticket.userid);
+  }
 }
 
 /**
@@ -235,10 +258,12 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
   if (session.modeData?.userid) {
     delivered = Boolean(await sendFile(file, session.modeData.userid, ctx.messenger, caption, replyMarkup(ctx)));
   } else {
+    // Not awaited: a slow webhook must not hold the file back
+    recordFile(ticket, ctx, file.type).catch(log.error);
     const group = categoryGroup(ctx);
     // Same buttons as for texts
     const buttons = config.allow_private
-      ? buildInlineKeyboard(ctx.from.id, message.from.first_name, session.groupCategory, ticketId)
+      ? buildInlineKeyboard(ctx.from.id, ticketId)
       : {};
     const [messageId, groupMessageId] = await Promise.all([
       sendFile(file, config.staffchat_id, config.staffchat_type, caption),
@@ -251,7 +276,7 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
   }
 
   if (!delivered) {
-    sendMessage(ctx.chat.id, ctx.messenger, config.language.notDelivered, {}).catch(log.error);
+    reply(ctx, config.language.notDelivered, {}).catch(log.error);
     return;
   }
 
@@ -281,9 +306,12 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   const fileId = await receivedFileId(type as FileType, ctx);
   const file: OutgoingFile = { type: type as FileType, bot, messenger: ctx.messenger, fileId };
   if (isGroup) {
-    await answerWithFile(file, ctx);
-  } else if (await isStaffInPrivateChat(ctx)) {
-    await sendPrivateFile(file, ctx);
+    await withAlbum({ file, ctx }, answerWithFiles);
+  } else if (await staff.isStaffInPrivateChat(ctx)) {
+    // Taken now: the private chat may be ended while the rest of an album arrives
+    const customer = { ...ctx.session.modeData };
+    const buttons = replyMarkup(ctx);
+    await withAlbum({ file, ctx }, (files) => sendPrivateFiles(files, customer, buttons));
   } else {
     await forwardUserFile(file, ctx);
   }

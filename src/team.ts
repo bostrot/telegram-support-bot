@@ -3,6 +3,7 @@ import cache from './cache';
 import * as db from './db';
 import * as middleware from './middleware';
 import * as log from './logger'
+import { sendLongText } from './longtext';
 
 /**
  * Initializes staff member cache from config on startup.
@@ -138,14 +139,19 @@ export async function unmuteTicketCommand(ctx: Context, ticketId: number): Promi
  * Adds an internal note to a ticket (not forwarded to user).
  */
 export async function addInternalNoteCommand(ctx: Context, ticketId: number, text: string): Promise<void> {
+    if (!text) {
+        middleware.reply(ctx, 'The note is empty, so it was not saved. Nothing was sent to the user.');
+        return;
+    }
     await db.addInternalNote(ticketId, ctx.from.id.toString(), text);
 
     // Show note in staff chat
     const esc = middleware.strictEscape;
-    middleware.sendMessage(
+    sendLongText(
         cache.config.staffchat_id,
         cache.config.staffchat_type,
-        `📝 ${cache.config.language.internalNote} #T${ticketId.toString().padStart(6, '0')} (${cache.config.language.noteAddedBy} ${esc(ctx.message?.from?.first_name || 'staff')}):\n${esc(text)}`,
+        text,
+        (part) => `📝 ${cache.config.language.internalNote} #T${ticketId.toString().padStart(6, '0')} (${cache.config.language.noteAddedBy} ${esc(ctx.message?.from?.first_name || 'staff')}):\n${esc(part)}`,
         { parse_mode: cache.config.parse_mode },
     ).catch(log.error);
 

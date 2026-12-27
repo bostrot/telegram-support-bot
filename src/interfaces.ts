@@ -148,6 +148,8 @@ export interface Language {
   from: string;
   language: string;
   msg_sent: string;
+  /** Tells the sender of an answer that it did not arrive. */
+  msg_not_sent: string;
   /** Tells users that their message or file did not reach staff. */
   notDelivered: string;
   file_sent: string;
@@ -218,10 +220,10 @@ export interface Language {
 
 export interface Category {
   name: string;
-  msg: string;
-  tag: string;
+  msg?: string;
+  tag?: string;
   group_id: string;
-  subgroups: {
+  subgroups?: {
     name: string;
     group_id: string;
   }[];
@@ -342,6 +344,7 @@ export interface SocketEmit {
 
 export interface SocketTo {
   to(roomId: string): SocketEmit;
+  sockets?: { adapter: { rooms: Map<string, unknown> } };
 }
 
 export interface Cache {
@@ -415,6 +418,8 @@ export class Context {
   session: SessionData = {} as SessionData;
   callbackQuery: { data: string; from: { id: string | number }; id: string } = { data: '', from: { id: '' }, id: '' };
   from: { username: string; id: string | number } = { username: '', id: '' };
+  /** The bot's own account (Telegram only). */
+  me?: { id: number };
   inlineQuery: unknown = null;
   reply: (text: string, options?: Record<string, unknown>) => Promise<void> = async () => {};
   answerCbQuery: (text?: string, showAlert?: boolean) => Promise<void> = async () => {};

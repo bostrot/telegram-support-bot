@@ -19,7 +19,8 @@ export async function recordCSATRating(
  * Sends a CSAT survey to the user when their ticket is closed.
  */
 export async function sendCSATSurvey(userId: string | number, messenger: string, ticketId: number): Promise<void> {
-    if (!cache.config.enable_csat) return;
+    // Web chat visitors have no buttons to answer with
+    if (!cache.config.enable_csat || middleware.isWebVisitor(userId, messenger)) return;
 
     const msg = cache.config.language.csatRatingRequest || 'How would you rate your support experience?';
 

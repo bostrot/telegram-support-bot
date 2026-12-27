@@ -7,6 +7,9 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
+import { isTrustedReply, mayHandle } from './staffgroup';
+import { resetSpamLimit } from './spam';
+import { Position, sendLongText } from './longtext';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -15,21 +18,34 @@ const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, 
  *
  * @param name - The name to include in the message.
  * @param message - The message object.
+ * @param position - Of a split text, only the first part has the greeting and the last one the regards.
  * @returns The formatted ticket message.
  */
 function ticketMsg(
   name: string,
   message: { text: any; from: { first_name: any } },
+  { first, last }: Position = { first: true, last: true },
 ): string {
   const esc = middleware.strictEscape;
   const { config } = cache;
   if (config.clean_replies) {
     return esc(message.text);
   }
-  if (config.anonymous_replies) {
-    return `${config.language.dear} ${esc(name)},\n\n${esc(message.text)}\n\n${config.language.regards}\n${config.language.regardsGroup}`;
-  }
-  return `${config.language.dear} ${esc(name)},\n\n${esc(message.text)}\n\n${config.language.regards}\n${esc(message.from.first_name)}`;
+  const greeting = first ? `${config.language.dear}${name ? ` ${esc(name)}` : ''},\n\n` : '';
+  if (!last) return `${greeting}${esc(message.text)}`;
+  const sender = config.anonymous_replies ? config.language.regardsGroup : esc(message.from.first_name);
+  return `${greeting}${esc(message.text)}\n\n${config.language.regards}\n${sender}`;
+}
+
+/**
+ * Whether the sender is the staff side of an open private chat. The buttons carry the
+ * ticket id along in both directions, so the customer is the one who owns the ticket.
+ */
+async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
+  const { mode, modeData } = ctx.session;
+  if (mode !== 'private_reply' || !modeData?.userid) return false;
+  const ticket = await db.findTicket(Number(modeData.ticketid));
+  return String(ticket?.userid) !== String(ctx.message.from.id);
 }
 
 /**
@@ -38,17 +54,23 @@ function ticketMsg(
  * @param ctx - The bot context.
  * @param msg - The message object (defaults to ctx.message if empty).
  */
-function privateReply(ctx: Context, msg: any = {}) {
+async function privateReply(ctx: Context, msg: any = {}) {
   if (Object.keys(msg).length === 0) {
     msg = ctx.message;
   }
+  const noteText = internalNote(msg.text || '');
+  if (noteText !== null && await isStaffInPrivateChat(ctx)) {
+    await team.addInternalNoteCommand(ctx, Number(ctx.session.modeData.ticketid), noteText);
+    return;
+  }
 
-  const { session, messenger, from, message, chat } = ctx;
+  const { session, messenger, from, chat } = ctx;
   const { modeData } = session;
-  middleware.sendMessage(
+  const sent = await sendLongText(
     modeData.userid,
     messenger,
-    ticketMsg(`${modeData.name}`, msg),
+    msg.text,
+    (part, position) => ticketMsg(modeData.name ?? '', { ...msg, text: part }, position),
     {
       parse_mode: cache.config.parse_mode,
       reply_markup: cache.config.direct_reply
@@ -58,11 +80,18 @@ function privateReply(ctx: Context, msg: any = {}) {
             [{ text: cache.config.language.replyPrivate, url: `https://t.me/${from.username}` }],
           ],
         }
-        : middleware.buildInlineKeyboard(from.id, message.from.first_name, modeData.category, modeData.ticketid),
+        : middleware.buildInlineKeyboard(from.id, modeData.ticketid),
     },
-  ).catch(log.error);
-  // Send confirmation message
-  middleware.sendMessage(chat.id, messenger, cache.config.language.msg_sent, {}).catch(log.error);
+  ).catch(notSent);
+  // Tell the sender the result
+  const { msg_sent: done, msg_not_sent: failed } = cache.config.language;
+  middleware.sendMessage(chat.id, messenger, sent === null ? failed : done, {}).catch(log.error);
+}
+
+/** Telegram fails with an error, the other messengers answer null. */
+function notSent(err: unknown): null {
+  log.error('Could not send a message:', err);
+  return null;
 }
 
 /**
@@ -140,8 +169,8 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
   if (!parent) return;
   const esc = middleware.strictEscape;
   const { language, staffchat_type } = cache.config;
-  const text = `${language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')} ${language.acceptedBy} ${esc(ctx.message.from.first_name)}:\n\n${esc(staffMessage)}`;
-  await middleware.sendMessage(parent.group_id, staffchat_type, text).catch(log.error);
+  const header = `${language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')} ${language.acceptedBy} ${esc(ctx.message.from.first_name)}:`;
+  await sendLongText(parent.group_id, staffchat_type, staffMessage, (part) => `${header}\n\n${esc(part)}`).catch(log.error);
 }
 
 /**
@@ -149,7 +178,7 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
  *
  * @param ctx - The bot context.
  * @returns undefined when the message answers nothing, null when no ticket belongs to the
- *   message it replies to.
+ *   message it replies to or the ticket is not for this group.
  */
 async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | undefined> {
   const replyMsg = ctx.message?.reply_to_message;
@@ -158,6 +187,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
   const replyText = replyMsg.text || replyMsg.caption;
   const replyMessageId = ctx.message.external_reply?.message_id;
   if (!replyText && !replyMessageId) return undefined;
+  if (!isTrustedReply(ctx)) return undefined;
 
   let ticket: ISupportee | null = null;
   if (replyMessageId) {
@@ -178,7 +208,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
       ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
     }
   }
-  return ticket?.ticketId ? ticket : null;
+  return ticket?.ticketId && mayHandle(ctx, ticket) ? ticket : null;
 }
 
 /** The name of the user a ticket belongs to, for the staff chat. */
@@ -188,11 +218,12 @@ function customerName(ctx: Context, ticket: ISupportee): string | null {
 }
 
 /**
- * The text of an internal note (`!note` or `!internal` prefix), or null for a message
- * that is meant for the user.
+ * The text of an internal note (`!note` or `!internal` prefix, in any case, followed by white
+ * space or by nothing), or null for a message that is meant for the user.
  */
 function internalNote(message: string): string | null {
-  return /^!(?:note|internal) /.test(message) ? message.replace(/^!(?:note|internal)\s+/, '') : null;
+  const match = message.match(/^\s*!(?:note|internal)(?:\s+([\s\S]*))?$/i);
+  return match && (match[1] ?? '').trim();
 }
 
 /**
@@ -223,6 +254,29 @@ async function chat(ctx: Context) {
     return;
   }
 
+  // Apply translation if enabled
+  const isWeb = middleware.isWebVisitor(ticket.userid, ticket.messenger);
+  let answer = staffMessage;
+  if (cache.config.translate_enabled && !isWeb) {
+    answer = await import('./addons/llm.js').then(m => m.translateText(staffMessage)) || staffMessage;
+  }
+  const sent = await sendLongText(
+    ticket.userid,
+    ticket.messenger,
+    answer,
+    (part, position) => ticketMsg(name, { text: part, from: ctx.message.from }, position),
+  ).catch(notSent);
+
+  const { language, staffchat_type: staffchatType } = cache.config;
+  const esc = middleware.strictEscape;
+  if (sent === null) {
+    // The user still waits for an answer: the ticket stays open and unanswered
+    const paddedId = ticketId.toString().padStart(6, '0');
+    const reason = isWeb ? 'Web chat already closed.' : esc(language.msg_not_sent);
+    middleware.sendMessage(ctx.chat.id, staffchatType, `${language.ticket} #T${paddedId}: ${reason}`).catch(log.error);
+    return;
+  }
+
   // Mark ticket as no longer active
   cache.ticketStatus[ticketId] = false;
 
@@ -235,39 +289,9 @@ async function chat(ctx: Context) {
   const senderId = ctx.from.id.toString();
   await db.addTicketMessage(ticketId, 'staff', senderId, staffMessage);
 
-  // Reply to web users differently
-  if (ticket.userid.includes('WEB')) {
-    try {
-      const socketId = ticket.userid.split('WEB')[1];
-      cache.io.to(socketId).emit('chat_staff', ticketMsg(name, ctx.message));
-    } catch (e) {
-      middleware.sendMessage(
-        ctx.chat.id,
-        ticket.messenger,
-        `Web chat already closed.`,
-      ).catch(log.error);
-      log.error(e);
-    }
-  } else {
-    // Apply translation if enabled
-    let replyContent = ticketMsg(name, ctx.message);
-    if (cache.config.translate_enabled) {
-      const translated = await import('./addons/llm.js').then(m => m.translateText(staffMessage));
-      if (translated) {
-        replyContent = ticketMsg(name, { text: translated, from: ctx.message.from });
-      }
-    }
-    middleware.sendMessage(ticket.userid, ticket.messenger, replyContent).catch(log.error);
-  }
-
-  const esc = middleware.strictEscape;
-  middleware.sendMessage(
-    ctx.chat.id,
-    cache.config.staffchat_type,
-    `${cache.config.language.msg_sent} ${esc(name)}`,
-  ).catch(log.error);
+  middleware.sendMessage(ctx.chat.id, staffchatType, `${language.msg_sent} ${esc(name)}`).catch(log.error);
   log.info(`Answer to #T${ticketId}`);
-  delete cache.ticketSent[ticketId];
+  resetSpamLimit(ticket.userid);
 
   // Mirror the reply to the parent category group if configured
   await forwardReplyToParent(ctx, ticket, staffMessage);
@@ -290,4 +314,4 @@ async function chat(ctx: Context) {
   }
 }
 
-export { privateReply, chat, findRepliedTicket, customerName, internalNote, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };
+export { privateReply, isStaffInPrivateChat, chat, findRepliedTicket, customerName, internalNote, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };

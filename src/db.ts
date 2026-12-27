@@ -101,6 +101,9 @@ const AnalyticsEventSchema = new mongoose.Schema<IAnalyticsEvent>({
   metadata: { type: mongoose.Schema.Types.Mixed, default: {} },
 });
 
+// Looked up for every message of a user (isNewTicket)
+AnalyticsEventSchema.index({ ticketId: 1, timestamp: -1 });
+
 const AnalyticsEvent = mongoose.model('AnalyticsEvent', AnalyticsEventSchema);
 
 export interface IInternalNote extends mongoose.Document {
@@ -431,6 +434,20 @@ export async function recordAnalyticsEvent(
     await event.save();
   } catch (err) {
     log.error('DB recordAnalyticsEvent error:', err);
+  }
+}
+
+/**
+ * Whether a ticket has no user message yet, or none since it was closed.
+ */
+export async function isNewTicket(ticketId: number): Promise<boolean> {
+  try {
+    const last = await AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'ticket_closed'] } })
+      .sort({ timestamp: -1, _id: -1 });
+    return last?.type !== 'ticket_created';
+  } catch (err) {
+    log.error('DB isNewTicket error:', err);
+    return false;
   }
 }
 

@@ -6,18 +6,21 @@ import { Context, Messenger } from './interfaces';
 import TelegramAddon from './addons/telegram';
 
 /**
+ * What the "Reply Private" button carries. Telegram allows 64 bytes, so only ids fit; names
+ * and categories are looked up when the button is pressed.
+ */
+const privateButton = (userId: string | number, ticketId: string | number): string =>
+  `private:${userId}:${ticketId}`;
+
+/**
  * Builds an inline keyboard with a "Reply Private" button.
  *
  * @param userId - The user's ID.
- * @param firstName - The user's first name.
- * @param category - The ticket category.
  * @param ticketId - The ticket identifier.
  * @returns The reply markup object.
  */
 const buildInlineKeyboard = (
   userId: string | number,
-  firstName: string,
-  category: string | null,
   ticketId: string | number,
 ): object => ({
   html: '',
@@ -25,7 +28,7 @@ const buildInlineKeyboard = (
     [
       {
         text: cache.config.language.replyPrivate,
-        callback_data: `${userId}---${firstName}---${category}---${ticketId}`,
+        callback_data: privateButton(userId, ticketId),
       },
     ],
   ],
@@ -60,6 +63,10 @@ const strictEscape = (str: string): string => {
   }
 };
 
+/** Whether an id belongs to a visitor of the web chat, who is reached through their connection. */
+const isWebVisitor = (id: string | number, messenger: string): boolean =>
+  messenger === Messenger.WEB || (messenger === Messenger.TELEGRAM && String(id).startsWith('WEB'));
+
 /**
  * Sends a message through the appropriate messenger addon.
  *
@@ -67,6 +74,7 @@ const strictEscape = (str: string): string => {
  * @param messenger - The messenger type.
  * @param msg - The message text.
  * @param extra - Extra options (default includes the configured parse mode).
+ * @returns The id of the message, or null when it could not be sent. Telegram throws instead.
  */
 async function sendMessage (
   id: string | number,
@@ -74,7 +82,8 @@ async function sendMessage (
   msg: string,
   extra: any = { parse_mode: cache.config.parse_mode }
 ): Promise<string | null> {
-  const messengerType = messenger as Messenger;
+  // Tickets of web chat visitors are stored as Telegram tickets
+  const messengerType = isWebVisitor(id, messenger) ? Messenger.WEB : messenger as Messenger;
   // Remove extra spaces
   const cleanedMsg = msg.replace(/ {2,}/g, ' ');
   
@@ -90,7 +99,9 @@ async function sendMessage (
     case Messenger.WEB: {
       const socketId = id.toString().split('WEB')[1];
       cache.io.to(socketId).emit('chat_staff', cleanedMsg);
-      return null;
+      // Every connection has a room of its own, which is gone once the visitor has left
+      const rooms = cache.io.sockets?.adapter.rooms;
+      return !rooms || rooms.has(socketId) ? socketId : null;
     }
     default:
       throw new Error('Invalid messenger type');
@@ -114,4 +125,4 @@ const reply = async (
   await sendMessage(chatId, ctx.messenger, msgText, extra);
 };
 
-export { buildInlineKeyboard, strictEscape, sendMessage, reply };
+export { buildInlineKeyboard, privateButton, isWebVisitor, strictEscape, sendMessage, reply };

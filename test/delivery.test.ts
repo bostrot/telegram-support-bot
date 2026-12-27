@@ -19,18 +19,25 @@ jest.mock('../src/cache', () => {
     },
   };
 });
+let mockUserId: string | undefined;
 jest.mock('../src/db', () => {
-  const ticket = (id: unknown) => ({ ticketId: 5, userid: String(id), name: 'Cara', messenger: 'telegram', status: 'open' });
+  const ticket = (id: unknown) => ({ ticketId: 5, userid: mockUserId ?? String(id), name: 'Cara', messenger: 'telegram', status: 'open' });
   return {
     checkBan: jest.fn(), addIdAndName: jest.fn(), addTicketMessage: jest.fn(), recordAnalyticsEvent: jest.fn(), setFirstResponseAt: jest.fn(),
+    isNewTicket: jest.fn().mockResolvedValue(false), add: jest.fn(), setClosedAt: jest.fn(),
     findTicket: jest.fn(async () => ticket(77)), getTicketByUserId: jest.fn(async (id) => ticket(id)),
   };
 });
 
 import cache from '../src/cache';
+import * as db from '../src/db';
+import { webContext } from '../src/addons/fakectx';
+import { fileHandler } from '../src/files';
+import { ticketHandler } from '../src/text';
+import { chat } from '../src/users';
 import * as log from '../src/logger';
 import TelegramAddon from '../src/addons/telegram';
-import { ApiCall, group, message, person, privateChat, receive, unreachable } from './telegram-sim';
+import { ApiCall, calls, group, message, person, privateChat, receive, unreachable } from './telegram-sim';
 
 const { bot } = TelegramAddon.getInstance('1:x');
 const STAFF_CHAT = group(-100);
@@ -62,6 +69,8 @@ beforeAll(() => {
     let refused = '';
     if (payload.caption?.length > 1024) refused = 'message caption is too long';
     if (payload.text?.length > 4096) refused = 'message is too long';
+    if (JSON.stringify(payload.reply_markup ?? '').match(/"callback_data":"([^"]*)"/g)?.some((b) => Buffer.byteLength(b) - 18 > 64)) refused = 'BUTTON_DATA_INVALID';
+    if (/^WEB/.test(payload.chat_id)) refused = 'chat not found';
     if (method === 'getFile' && payload.file_id.startsWith('big')) refused = 'file is too big';
     return refused ? { ok: false, error_code: 400, description: `Bad Request: ${refused}` } : prev(method, payload, signal);
   });
@@ -71,6 +80,8 @@ beforeEach(() => {
   unreachable.clear();
   cache.ticketSent = {};
   cache.config.categories = [];
+  cache.config.allow_private = cache.config.auto_close_tickets = false;
+  mockUserId = undefined;
   // The confirmation for texts is sent once a day per user
   cara = person(++nextUser, 'Cara');
 });
@@ -130,6 +141,111 @@ describe('when staff cannot be reached', () => {
     unreachable.clear();
     cache.ticketSent = {};
     expect(texts(await fromUser({ text: 'second' }), cara.id)).toEqual(['Thank you\n']);
+  });
+});
+
+const answer = (text: string) => receive(bot, message(person(11, 'Ann'), STAFF_CHAT, {
+  text, reply_to_message: { message_id: 3, date: 1, chat: STAFF_CHAT, from: { id: 1, is_bot: true, first_name: 'Bot' }, text: HEADER },
+}));
+
+describe('an answer of staff', () => {
+  beforeEach(() => { cache.config.auto_close_tickets = true; });
+
+  it('is confirmed once it arrived, and closes the ticket', async () => {
+    expect(texts(await answer('hello'), -100)).toEqual(['Message sent! Cara']);
+    expect(db.add).toHaveBeenCalledWith('5', 'closed', '', 'telegram');
+  });
+
+  it('that did not arrive is reported and leaves the ticket as it was', async () => {
+    unreachable.add('77');
+    expect(texts(await answer('hello'), -100)).toEqual(['Ticket #T000005: The message could not be sent.']);
+    for (const change of [db.add, db.setClosedAt, db.setFirstResponseAt, db.recordAnalyticsEvent, db.addTicketMessage]) {
+      expect(change).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('texts near the limit of Telegram', () => {
+  // Characters that are escaped take more room
+  it.each([['words', words(4096)], ['escaped characters', '<&> '.repeat(1024)], ['one long word', 'x'.repeat(4096)]])('arrive at staff in parts: %s', async (_name, text) => {
+    const sent = await fromUser({ text });
+    const parts = texts(sent, -100);
+    expect(parts.length).toBeGreaterThan(1);
+    // Staff can reply to every part
+    for (const part of parts) expect(part).toMatch(/^Ticket #T000005 from /);
+    const plain = parts.map((part) => part.replace(/^[^\n]*\n\n/, '').replace(/\n\n$/, '')).join('')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    expect(plain.replace(/\s/g, '')).toBe(text.replace(/\s/g, ''));
+    expect(texts(sent, cara.id)).toEqual(['Thank you\n']);
+  });
+
+  it('arrive at the user in parts, with one greeting and one goodbye', async () => {
+    const sent = await answer(words(4096));
+    const parts = texts(sent, 77);
+    expect(parts).toHaveLength(2);
+    expect(parts.map((part) => part.startsWith('Dear Cara,'))).toEqual([true, false]);
+    expect(parts.map((part) => part.endsWith('Ann'))).toEqual([false, true]);
+    expect(parts.join('')).toContain('LAST');
+    expect(texts(sent, -100)).toEqual(['Message sent! Cara']);
+  });
+
+  it('stay in one message when they fit', async () => {
+    expect(texts(await fromUser({ text: words(4000) }), -100)).toHaveLength(1);
+  });
+});
+
+it.each([['text', { text: 'help' }], ['photo', PHOTO]])('sends a %s with a button for a long name and category', async (_type, content) => {
+  cache.config.allow_private = true;
+  cache.config.categories = [{ name: 'Подписка и оплата', msg: 'Hi', group_id: '-300' }] as never;
+  cara.first_name = 'Александра --- Викторовна';
+  const session = { group: '-300', groupCategory: 'Подписка и оплата', groupTag: '', modeData: {} };
+  if ('text' in content) {
+    const ctx = webContext('x', session as never, 'help');
+    Object.assign(ctx.message.from, { id: cara.id, first_name: cara.first_name });
+    calls.length = 0;
+    await chat(ctx, { id: String(cara.id) });
+  } else {
+    const ctx = webContext('x', session as never, '');
+    Object.assign(ctx.message, content, { from: { ...ctx.message.from, id: cara.id, first_name: cara.first_name } });
+    calls.length = 0;
+    await fileHandler('photo', TelegramAddon.getInstance() as never, { ...ctx, from: cara } as never);
+  }
+  const [toGroup] = to(calls, -300);
+  expect(toGroup.payload.reply_markup.inline_keyboard[0][0].callback_data).toBe(`private:${cara.id}:5`);
+});
+
+describe('visitors of the web chat', () => {
+  const emitted: string[] = [];
+  const rooms = new Map<string, unknown>([['aaa', 1], ['bbb', 1]]);
+  const says = async (visitor: string, text: string) => {
+    emitted.length = calls.length = 0;
+    await ticketHandler(null, webContext(visitor, { group: '', groupTag: '', groupCategory: null } as never, text));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return [...emitted];
+  };
+  beforeEach(() => {
+    cache.io = { to: (room) => ({ emit: (_event, text) => { emitted.push(`${room}: ${text}`); } }), sockets: { adapter: { rooms } } };
+  });
+
+  it('get the notices through their own connection', async () => {
+    expect(await says('aaa', 'hi')).toEqual(['aaa: Thank you\n']);
+    unreachable.add('-100');
+    expect(await says('bbb', 'hi')).toEqual([`bbb: ${NOT_DELIVERED}`]);
+    cache.ticketSent = { WEBaaa: 5 };
+    expect(await says('aaa', 'hi')).toEqual([`aaa: ${cache.config.language.blockedSpam}`]);
+    expect(calls.filter((c) => /WEB/.test(c.payload.chat_id))).toEqual([]);
+  });
+
+  it('get answers, and staff learn when they have left', async () => {
+    cache.config.auto_close_tickets = true;
+    mockUserId = 'WEBaaa';
+    emitted.length = 0;
+    expect(texts(await answer('hello'), -100)).toEqual(['Message sent! Cara']);
+    expect(emitted).toEqual([expect.stringMatching(/^aaa: Dear Cara,\n\nhello/)]);
+    mockUserId = 'WEBgone';
+    jest.clearAllMocks();
+    expect(texts(await answer('hello'), -100)).toEqual(['Ticket #T000005: Web chat already closed.']);
+    expect(db.add).not.toHaveBeenCalled();
   });
 });
 
