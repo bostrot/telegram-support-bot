@@ -31,13 +31,14 @@ async function checkRights(
   if (categories) {
     for (const category of categories) {
       if (!category.subgroups) {
-        if (category.group_id === ctx.chat.id) {
+        // Ids may be quoted in the config, as in the sample
+        if (String(category.group_id) === String(ctx.chat.id)) {
           ctx.session.groupAdmin = category.name;
           break;
         }
       } else {
         for (const subgroup of category.subgroups) {
-          if (subgroup.group_id === ctx.chat.id) {
+          if (String(subgroup.group_id) === String(ctx.chat.id)) {
             ctx.session.groupAdmin = subgroup.name;
             break;
           }

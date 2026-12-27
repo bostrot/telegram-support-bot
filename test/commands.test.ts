@@ -13,7 +13,7 @@ jest.mock('../src/db', () => ({
   closeAll: mockCloseAll,
   open: jest.fn().mockResolvedValue([]), // Mock the open function (async)
   getByTicketId: jest.fn().mockResolvedValue({ userid: 'user123', id: { toString: () => 'ticket1' } }),
-  getTicketById: jest.fn().mockResolvedValue({ userid: 'user123', id: { toString: () => 'ticket1' }, category: null }),
+  findTicket: jest.fn().mockResolvedValue({ userid: 'user123', id: { toString: () => 'ticket1' }, category: null }),
   reopen: jest.fn().mockResolvedValue(undefined), // Add reopen mock (async)
   add: jest.fn().mockResolvedValue(undefined),    // Add add mock (async)
   addTicketMessage: jest.fn().mockResolvedValue(undefined),
@@ -195,7 +195,7 @@ describe('Commands Module', () => {
     });
 
     it('records the close, so /stats and the daily summary see the ticket as resolved', async () => {
-      (db.getTicketById as jest.Mock).mockResolvedValueOnce({
+      (db.findTicket as jest.Mock).mockResolvedValueOnce({
         userid: 'user123', ticketId: 7, category: null, messenger: Messenger.TELEGRAM,
       });
       const ctx = createMockContext(true);
@@ -216,7 +216,7 @@ describe('Commands Module', () => {
     it('closes the replied ticket and tells its user, not the user of another open ticket', async () => {
       const ann = { userid: 'ann', ticketId: 7, category: null, messenger: Messenger.SIGNAL };
       const bob = { userid: 'bob', ticketId: 8, category: null, messenger: Messenger.TELEGRAM };
-      (db.getTicketById as jest.Mock).mockResolvedValueOnce(ann);
+      (db.findTicket as jest.Mock).mockResolvedValueOnce(ann);
       (db.open as jest.Mock).mockResolvedValueOnce([ann, bob]);
       const ctx = createMockContext(true);
       ctx.from = { ...ctx.from, id: 'staff1' };

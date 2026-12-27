@@ -176,7 +176,8 @@ async function chat(ctx: Context) {
     if (extractedId) {
       ticketId = parseInt(extractedId, 10);
       if (ticketId) {
-        ticket = await db.getTicketById(ticketId, ctx.session.groupCategory);
+        // The number is enough: a ticket of a category is answered here like any other
+        ticket = await db.findTicket(ticketId);
       }
     }
   }
