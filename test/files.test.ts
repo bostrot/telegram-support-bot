@@ -115,9 +115,8 @@ describe('Files Module', () => {
       );
     });
 
-    it('returns the user information for the ticket header', async () => {
-      const result = await files.forwardFile(createMockContext('private', true, 'document'));
-      expect(result).toBe('From: John Language:: en\n\n');
+    it('accepts the file of a user with an open ticket', async () => {
+      await expect(files.forwardFile(createMockContext('private', true, 'document'))).resolves.toBe(true);
     });
 
     it('should not crash for group chats', async () => {

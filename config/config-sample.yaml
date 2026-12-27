@@ -95,6 +95,7 @@ language:
   prvChatOpenedCustomer: 'Opened private chat'
   instructionsSent: 'Instructions were sent to you in private chat.'
   prvChatStartFirst: "I can't write to you yet. Open a private chat with me, press Start and try again."
+  prvChatNotAvailable: 'Sorry, this button is not available to you or no longer works.'
   openTickets: 'Open Tickets'
   support: 'Support'
   prvChatOnly: 'This command can be used in private chat only.'

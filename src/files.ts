@@ -230,51 +230,19 @@ async function answerWithFiles(files: StaffFile[]): Promise<void> {
   }
 }
 
-/**
- * Sends a file of a user to the staff chat and the group of the category they picked, or
- * to the other side of an open private chat.
- */
-async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> {
-  const { message, session } = ctx;
-  const { config } = cache;
-  const userInfo = await forwardFile(ctx);
-  if (userInfo === null) return;
-
-  const ticket = await db.getTicketByUserId(message.from.id.toString(), session.groupCategory);
-  if (!ticket) {
-    reply(ctx, config.language.textFirst).catch(log.error);
-    return;
-  }
-
-  const { ticketId } = ticket;
-  const paddedId = ticketId.toString().padStart(6, '0');
-  const caption = {
-    header: `${config.language.ticket} #T${paddedId} ${userInfo.trimEnd()}`,
-    text: message.caption || '',
+/** What staff see with a file of a user: the ticket header and the text the user wrote. */
+function userCaption(ctx: Context, ticketId: string | number): Caption {
+  const { language } = cache.config;
+  const { from, caption } = ctx.message;
+  return {
+    header: `${language.ticket} #T${String(ticketId).padStart(6, '0')} ${language.from} ${from.first_name} ${language.language}: ${from.language_code}`,
+    text: caption || '',
   };
+}
 
-  let delivered: boolean;
-  // A new Telegram session has an empty userid: only an open private chat sets one
-  if (session.modeData?.userid) {
-    delivered = Boolean(await sendFile(file, session.modeData.userid, ctx.messenger, caption, replyMarkup(ctx)));
-  } else {
-    // Not awaited: a slow webhook must not hold the file back
-    recordFile(ticket, ctx, file.type).catch(log.error);
-    const group = categoryGroup(ctx);
-    // Same buttons as for texts
-    const buttons = config.allow_private
-      ? buildInlineKeyboard(ctx.from.id, ticketId)
-      : {};
-    const [messageId, groupMessageId] = await Promise.all([
-      sendFile(file, config.staffchat_id, config.staffchat_type, caption),
-      group ? sendFile(file, group, ticket.messenger, caption, buttons) : null,
-    ]);
-    if (messageId) {
-      db.addIdAndName(ticketId, messageId, message.from.first_name);
-    }
-    delivered = Boolean(messageId || groupMessageId);
-  }
-
+/** Tells a user whether their file reached staff. */
+function confirmToUser(ctx: Context, delivered: boolean, ticketId: string | number): void {
+  const { config } = cache;
   if (!delivered) {
     reply(ctx, config.language.notDelivered, {}).catch(log.error);
     return;
@@ -283,10 +251,51 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
   // Send confirmation message if enabled
   if (!config.autoreply_confirmation) return;
   const confirmationMessage = `${config.language.confirmationMessage}${config.show_user_ticket
-    ? `${config.language.yourTicketId} #T${paddedId}`
+    ? `${config.language.yourTicketId} #T${String(ticketId).padStart(6, '0')}`
     : ''
-    }${userRefCodeLine(ticketId, ticket.messenger)}`;
-  sendMessage(ctx.chat.id, ticket.messenger, confirmationMessage).catch(log.error);
+    }${userRefCodeLine(Number(ticketId), ctx.messenger)}`;
+  sendMessage(ctx.chat.id, ctx.messenger, confirmationMessage).catch(log.error);
+}
+
+/**
+ * Sends a file of a customer to the staff member of the open private chat. Like a text
+ * there, it is not limited and opens no new ticket, also when the ticket is closed.
+ */
+async function sendCustomerFile(file: OutgoingFile, ctx: Context): Promise<void> {
+  const { userid, ticketid } = ctx.session.modeData;
+  const sent = await sendFile(file, userid, ctx.messenger, userCaption(ctx, ticketid), replyMarkup(ctx));
+  confirmToUser(ctx, Boolean(sent), ticketid);
+}
+
+/** Sends a file of a user to the staff chat and the group of the category they picked. */
+async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> {
+  const { message, session } = ctx;
+  const { config } = cache;
+  if (!await forwardFile(ctx)) return;
+
+  const ticket = await db.getTicketByUserId(message.from.id.toString(), session.groupCategory);
+  if (!ticket) {
+    reply(ctx, config.language.textFirst).catch(log.error);
+    return;
+  }
+
+  const { ticketId } = ticket;
+  const caption = userCaption(ctx, ticketId);
+  // Not awaited: a slow webhook must not hold the file back
+  recordFile(ticket, ctx, file.type).catch(log.error);
+  const group = categoryGroup(ctx);
+  // Same buttons as for texts
+  const buttons = config.allow_private
+    ? buildInlineKeyboard(ctx.from.id, ticketId)
+    : {};
+  const [messageId, groupMessageId] = await Promise.all([
+    sendFile(file, config.staffchat_id, config.staffchat_type, caption),
+    group ? sendFile(file, group, ticket.messenger, caption, buttons) : null,
+  ]);
+  if (messageId) {
+    db.addIdAndName(ticketId, messageId, message.from.first_name);
+  }
+  confirmToUser(ctx, Boolean(messageId || groupMessageId), ticketId);
 }
 
 /**
@@ -307,11 +316,13 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
   const file: OutgoingFile = { type: type as FileType, bot, messenger: ctx.messenger, fileId };
   if (isGroup) {
     await withAlbum({ file, ctx }, answerWithFiles);
-  } else if (await staff.isStaffInPrivateChat(ctx)) {
+  } else if (staff.isStaffInPrivateChat(ctx)) {
     // Taken now: the private chat may be ended while the rest of an album arrives
     const customer = { ...ctx.session.modeData };
     const buttons = replyMarkup(ctx);
     await withAlbum({ file, ctx }, (files) => sendPrivateFiles(files, customer, buttons));
+  } else if (ctx.session.mode === 'private_reply') {
+    await sendCustomerFile(file, ctx);
   } else {
     await forwardUserFile(file, ctx);
   }
@@ -321,19 +332,15 @@ async function fileHandler(type: string, bot: Addon, ctx: Context) {
  * Decides whether a file may be forwarded and makes sure its sender has a ticket.
  *
  * @param ctx - The bot context.
- * @returns The user information for the ticket header, or null when the file must not be
- *   forwarded because its sender is over the spam limit or banned.
+ * @returns false when its sender is over the spam limit or banned.
  */
-async function forwardFile(ctx: Context): Promise<string | null> {
+async function forwardFile(ctx: Context): Promise<boolean> {
   const { session, message, messenger } = ctx;
-  // Like texts: an open private chat is not limited
-  if (session.mode !== 'private_reply') {
-    const verdict = countMessage(ctx);
-    if (verdict === 'limit') {
-      sendMessage(ctx.chat.id, messenger, cache.config.language.blockedSpam, {}).catch(log.error);
-    }
-    if (verdict === 'limit' || verdict === 'blocked') return null;
+  const verdict = countMessage(ctx);
+  if (verdict === 'limit') {
+    sendMessage(ctx.chat.id, messenger, cache.config.language.blockedSpam, {}).catch(log.error);
   }
+  if (verdict === 'limit' || verdict === 'blocked') return false;
 
   const userId = message.from.id.toString();
   const banned = await oneAtATime(userId, async () => {
@@ -343,9 +350,7 @@ async function forwardFile(ctx: Context): Promise<string | null> {
     }
     return ticket?.status === 'banned';
   });
-  if (banned) return null;
-  const { language } = cache.config;
-  return `${language.from} ${message.from.first_name} ${language.language}: ${message.from.language_code}\n\n`;
+  return !banned;
 };
 
 export { fileHandler, forwardFile };
