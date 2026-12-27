@@ -41,7 +41,7 @@ async function resolveTicketFromReply(
   if (extractedId) {
     const ticketId = parseInt(extractedId, 10);
     if (ticketId) {
-      const ticket = await db.getTicketById(ticketId, category);
+      const ticket = await db.findTicket(ticketId);
       if (ticket) return { ticket, ticketIdStr: extractedId };
     }
   }
@@ -135,10 +135,10 @@ const openCommand = async (ctx: Context): Promise<void> => {
   if (categories && categories.length > 0) {
     categories.forEach(category => {
       if (!category.subgroups) {
-        if (category.group_id === ctx.chat.id) groups.push(category.name);
+        if (String(category.group_id) === String(ctx.chat.id)) groups.push(category.name);
       } else {
         category.subgroups.forEach((sub: { group_id: unknown; name: string }) => {
-          if (sub.group_id === ctx.chat.id) groups.push(sub.name);
+          if (String(sub.group_id) === String(ctx.chat.id)) groups.push(sub.name);
         });
       }
     });

@@ -182,6 +182,11 @@ export async function getTicketById(
   return result as ISupportee | null;
 };
 
+/** Finds a ticket by its number, which is unique across all categories. */
+export async function findTicket(ticketId: number): Promise<ISupportee | null> {
+  return await Supportee.findOne({ ticketId }) as ISupportee | null;
+}
+
 export async function getTicketByInternalId (
   internalId: number
 ): Promise<ISupportee | null> {
