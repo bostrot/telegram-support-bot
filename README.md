@@ -26,7 +26,7 @@ When a user sends a message to the support bot it creates a ticket which is forw
 If Telegram can't parse the formatting of a text message (for example because a user wrote `<timeout>` or `load < 10`), the bot sends it again as plain text, so it still arrives.
 
 **Ticketing**
-- [x] File forwarding from and to user
+- [x] File forwarding from and to user. Staff send a file by replying to the ticket with it; other files posted in the staff chat stay there, and a caption starting with `!note` is saved as an internal note (an album as a whole, whichever file has the caption)
 - [x] MongoDB-backed open/closed tickets, reopen, ban/unban, anti-spam
 - [x] Categories and sub-categories routed to different staff groups
 - [x] Private 1:1 reply tunnel, anonymous tickets / anonymous replies. "Reply in private" (`allow_private`) opens it in the private chat between the bot and the person who pressed the button: what they write or send there goes to the user until they press "End". The staff chat itself is not affected
@@ -92,7 +92,7 @@ Staff commands (used in the staff group, mostly as a reply to a ticket):
 - `/open` – list open tickets · `/close` – close a ticket · `/reopen` – reopen it · `/clear` – close all tickets
 - `/ban` / `/unban` – block or unblock a user
 - `/assign <telegram_id>` / `/unassign`, `/priority low|normal|high|urgent`, `/tag <tag>` / `/untag <tag>`, `/mute` / `/unmute`
-- `/note <text>` and `/notes` – internal notes (or start a reply with `!note` / `!internal`)
+- `/note <text>` and `/notes` – internal notes (or start a reply or the caption of a file with `!note` or `!internal`, in upper or lower case)
 - `/templates` – list canned responses, `/<key>` – send one as a reply
 - `/ticket <id>` – ticket details and last messages · `/broadcast <text>` – message every user (needs `allow_broadcast`)
 - `/ref <code>` – look up a ticket by the reference code a user quoted (needs `ticket_ref_codes`)

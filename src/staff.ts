@@ -35,14 +35,30 @@ function ticketMsg(
 }
 
 /**
+ * Whether the sender is the staff side of an open private chat. The buttons carry the
+ * ticket id along in both directions, so the customer is the one who owns the ticket.
+ */
+async function isStaffInPrivateChat(ctx: Context): Promise<boolean> {
+  const { mode, modeData } = ctx.session;
+  if (mode !== 'private_reply' || !modeData?.userid) return false;
+  const ticket = await db.findTicket(Number(modeData.ticketid));
+  return String(ticket?.userid) !== String(ctx.message.from.id);
+}
+
+/**
  * Sends a private reply to a user.
  *
  * @param ctx - The bot context.
  * @param msg - The message object (defaults to ctx.message if empty).
  */
-function privateReply(ctx: Context, msg: any = {}) {
+async function privateReply(ctx: Context, msg: any = {}) {
   if (Object.keys(msg).length === 0) {
     msg = ctx.message;
+  }
+  const noteText = internalNote(msg.text || '');
+  if (noteText !== null && await isStaffInPrivateChat(ctx)) {
+    await team.addInternalNoteCommand(ctx, Number(ctx.session.modeData.ticketid), noteText);
+    return;
   }
 
   const { session, messenger, from, message, chat } = ctx;
@@ -147,6 +163,59 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
 }
 
 /**
+ * Finds the ticket a staff message answers, for texts and files alike.
+ *
+ * @param ctx - The bot context.
+ * @returns undefined when the message answers nothing, null when no ticket belongs to the
+ *   message it replies to or the ticket is not for this group.
+ */
+async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | undefined> {
+  const replyMsg = ctx.message?.reply_to_message;
+  if (!replyMsg) return undefined;
+
+  const replyText = replyMsg.text || replyMsg.caption;
+  const replyMessageId = ctx.message.external_reply?.message_id;
+  if (!replyText && !replyMessageId) return undefined;
+  if (!isTrustedReply(ctx)) return undefined;
+
+  let ticket: ISupportee | null = null;
+  if (replyMessageId) {
+    ticket = await db.getTicketByInternalId(replyMessageId);
+  }
+
+  // If internal ID lookup failed, try regex extraction from text
+  if (!ticket && replyText) {
+    // The number is enough: a ticket of a category is answered here like any other
+    const ticketId = parseInt(extractTicketId(replyText) ?? '', 10);
+    if (ticketId) ticket = await db.findTicket(ticketId);
+  }
+
+  // If regex also failed, try to find the supportee by extracting their Telegram ID from the forwarded message
+  if (!ticket && replyText) {
+    const supporteeId = extractSupporteeId(replyText);
+    if (supporteeId) {
+      ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
+    }
+  }
+  return ticket?.ticketId && mayHandle(ctx, ticket) ? ticket : null;
+}
+
+/** The name of the user a ticket belongs to, for the staff chat. */
+function customerName(ctx: Context, ticket: ISupportee): string | null {
+  const replyMsg = ctx.message.reply_to_message;
+  return ticket.name || extractName(replyMsg.text || replyMsg.caption || '');
+}
+
+/**
+ * The text of an internal note (`!note` or `!internal` prefix, in any case, followed by white
+ * space or by nothing), or null for a message that is meant for the user.
+ */
+function internalNote(message: string): string | null {
+  const match = message.match(/^\s*!(?:note|internal)(?:\s+([\s\S]*))?$/i);
+  return match && (match[1] ?? '').trim();
+}
+
+/**
  * Handles staff chat replies to tickets.
  *
  * @param ctx - The bot context.
@@ -156,62 +225,20 @@ async function chat(ctx: Context) {
     return;
   }
 
-  const replyMsg = ctx.message?.reply_to_message;
-  if (!replyMsg) return;
-
-  const replyText = replyMsg.text || replyMsg.caption;
-  const replyMessageId = ctx.message.external_reply?.message_id;
-  if (!replyText && !replyMessageId) return;
-  if (!isTrustedReply(ctx)) return;
-
-  let ticket: ISupportee | null = null;
-  let ticketId: number = 0;
-  if (replyMessageId) {
-    ticket = await db.getTicketByInternalId(replyMessageId);
-    if (ticket) {
-      ticketId = ticket.ticketId;
-    }
-  }
-
-  // If internal ID lookup failed, try regex extraction from text
-  if (!ticket && replyText) {
-    const extractedId = extractTicketId(replyText);
-    if (extractedId) {
-      ticketId = parseInt(extractedId, 10);
-      if (ticketId) {
-        // The number is enough: a ticket of a category is answered here like any other
-        ticket = await db.findTicket(ticketId);
-      }
-    }
-  }
-
-  // If regex also failed, try to find the supportee by extracting their Telegram ID from the forwarded message
-  if (!ticket && replyText) {
-    const supporteeId = extractSupporteeId(replyText);
-    if (supporteeId) {
-      ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
-      if (ticket) {
-        ticketId = ticket.ticketId;
-      }
-    }
-  }
-
-  if (!ticket || !ticketId || !mayHandle(ctx, ticket)) {
+  const ticket = await findRepliedTicket(ctx);
+  if (ticket === undefined) return;
+  if (!ticket) {
     middleware.reply(ctx, cache.config.language.ticketClosedError);
     return;
   }
-  let name: string | null;
-  if (ticket.name) {
-    name = ticket.name;
-  } else {
-    name = extractName(replyText);
-  }
+  const { ticketId } = ticket;
+  const name = customerName(ctx, ticket);
   if (!name) return;
 
   // Check for internal note prefix (!note or !internal)
   const staffMessage = ctx.message.text || '';
-  if (staffMessage.startsWith('!note ') || staffMessage.startsWith('!internal ')) {
-    const noteText = staffMessage.replace(/^!(?:note|internal)\s+/i, '');
+  const noteText = internalNote(staffMessage);
+  if (noteText !== null) {
     await team.addInternalNoteCommand(ctx, ticketId, noteText);
     return;
   }
@@ -283,4 +310,4 @@ async function chat(ctx: Context) {
   }
 }
 
-export { privateReply, chat, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };
+export { privateReply, isStaffInPrivateChat, chat, findRepliedTicket, customerName, internalNote, ticketMsg, extractSupporteeId, findParentCategory, forwardReplyToParent };

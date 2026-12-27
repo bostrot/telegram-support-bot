@@ -23,12 +23,13 @@ jest.mock('../src/cache', () => {
   };
 });
 jest.mock('../src/db', () => ({
-  checkBan: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
+  checkBan: jest.fn(), addInternalNote: jest.fn(), addIdAndName: jest.fn(), add: jest.fn(), open: jest.fn((callback) => callback([])),
   getTicketById: jest.fn(), findTicket: jest.fn(), getTicketByUserId: jest.fn(), getTicketByInternalId: jest.fn(),
   addTicketMessage: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), recordCSAT: jest.fn(),
 }));
 
 import * as db from '../src/db';
+import { timing } from '../src/album';
 import TelegramAddon from '../src/addons/telegram';
 import { ApiCall, calls, group, message, person, press, privateChat, receive, unreachable } from './telegram-sim';
 
@@ -63,6 +64,7 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
   beforeEach(() => {
     unreachable.clear();
     (db.add as jest.Mock).mockClear();
+    (db.addInternalNote as jest.Mock).mockClear();
     (db.getTicketById as jest.Mock).mockImplementation(async (id, category) =>
       category === 'Sales' ? findTicket(Number(id)) : null);
     findTicket.mockImplementation(async (id) =>
@@ -114,6 +116,37 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
     const sent = sentTo(await receive(bot, message(ann, privateChat(ann.id), photo('see here'))), customer.id);
     expect(sent.map((c) => [c.method, c.payload.photo, c.payload.caption])).toEqual([['sendPhoto', 'photo-1', 'see here']]);
     expect(db.add).not.toHaveBeenCalled();
+  });
+
+  it('keeps internal notes of staff inside, for texts, files and albums', async () => {
+    timing.albumWait = 30;
+    await receive(bot, press(ann, chat, BUTTON));
+    const inPrivate = (content: Record<string, unknown>) => receive(bot, message(ann, privateChat(ann.id), content));
+    const sent = [
+      ...await inPrivate({ text: '!NOTE\nsecret text' }),
+      ...await inPrivate(photo('!internal secret photo')),
+      ...await inPrivate({ ...photo(), media_group_id: `a${chat.id}` }),
+      ...await inPrivate({ ...photo('!note secret album'), media_group_id: `a${chat.id}` }),
+    ];
+    calls.length = 0;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(sentTo([...sent, ...calls], customer.id)).toEqual([]);
+    expect((db.addInternalNote as jest.Mock).mock.calls.map(([id, , text]) => [id, text]))
+      .toEqual([[5, 'secret text'], [5, 'secret photo'], [5, 'secret album']]);
+  });
+
+  it('sends an album to its customer even when the chat is ended right after', async () => {
+    timing.albumWait = 60;
+    await receive(bot, press(ann, chat, BUTTON));
+    for (let i = 0; i < 2; i++) await receive(bot, message(ann, privateChat(ann.id), { ...photo(), media_group_id: `b${chat.id}` }));
+    await receive(bot, press(ann, privateChat(ann.id), END));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sentTo(calls, customer.id)).toHaveLength(2);
+  });
+
+  it('passes on what a customer writes, also with !note', async () => {
+    await receive(bot, press(customer, privateChat(customer.id), '11---Ann---Sales---5'));
+    expect(sentTo(await receive(bot, message(customer, privateChat(customer.id), { text: '!note hi' })), ann.id)).toHaveLength(1);
   });
 
   it('stops when it is ended', async () => {

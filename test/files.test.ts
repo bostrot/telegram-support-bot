@@ -115,28 +115,15 @@ describe('Files Module', () => {
       );
     });
 
+    it('returns the user information for the ticket header', async () => {
+      const result = await files.forwardFile(createMockContext('private', true, 'document'));
+      expect(result).toBe('From: John Language:: en\n\n');
+    });
+
     it('should not crash for group chats', async () => {
       const ctx = createMockContext('group', true, 'document');
       
       await expect(files.forwardFile(ctx)).resolves.not.toThrow();
-    });
-  });
-
-  describe('forwardHandler', () => {
-    it('should return user info for private chats', () => {
-      const ctx = createMockContext('private', true, 'document');
-      
-      const result = files.forwardHandler(ctx);
-      expect(result).toBeDefined();
-      expect(typeof result).toBe('string');
-      expect(result).toContain('John');
-    });
-
-    it('should return undefined for non-private chats', () => {
-      const ctx = createMockContext('group', true, 'document');
-      
-      const result = files.forwardHandler(ctx);
-      expect(result).toBeUndefined();
     });
   });
 });

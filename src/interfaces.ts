@@ -149,6 +149,8 @@ export interface Language {
   language: string;
   msg_sent: string;
   file_sent: string;
+  /** Tells staff that a file did not reach the user. */
+  file_not_sent: string;
   usr_with_ticket: string;
   banned: string;
   replyPrivate: string;
