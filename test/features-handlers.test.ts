@@ -96,6 +96,9 @@ import * as text from '../src/text';
 import * as staff from '../src/staff';
 import * as files from '../src/files';
 import { registerCommonHandlers, matchedCommand, startKeyboardMarkup } from '../src/handlers';
+import * as db from '../src/db';
+import { mapSignalMessageToContext } from '../src/addons/signal/mapper';
+import { SignalMessage } from '../src/addons/signal/models';
 
 const makeCtx = (overrides: Record<string, unknown> = {}): Context =>
   ({
@@ -421,6 +424,113 @@ describe('receiver of a file', () => {
     await files.fileHandler('photo', { sendPhoto } as unknown as Addon, ctx);
 
     expect(sendPhoto).toHaveBeenCalledWith('77', 'file-1', expect.anything());
+  });
+});
+
+// ---------------------------------------------------------------- files in groups
+describe('files in groups', () => {
+  const newSession = { ticketid: '', userid: '', name: null, category: '' };
+  const customerTicket = { ticketId: 3, userid: '42', status: 'open', messenger: 'telegram' };
+  const methods: Record<string, string> = {
+    photo: 'sendPhoto', video: 'sendVideo', document: 'sendDocument', sticker: 'sendSticker',
+    voice: 'sendVoice', audio: 'sendAudio', video_note: 'sendVideoNote',
+  };
+  const types = Object.keys(methods);
+
+  const makeBot = () => Object.fromEntries(
+    Object.values(methods).map((method) => [method, jest.fn().mockResolvedValue('801')]),
+  ) as Record<string, jest.Mock>;
+
+  function groupCtx(chatId: string, admin: boolean): Context {
+    const ctx = makeCtx({ chat: { id: chatId, type: 'supergroup' } });
+    ctx.session.admin = admin;
+    ctx.session.modeData = { ...newSession };
+    return ctx;
+  }
+
+  function signalGroupCtx(admin: boolean): Context {
+    const ctx = mapSignalMessageToContext({
+      envelope: {
+        source: '+15550000001',
+        sourceName: 'Sam',
+        timestamp: 1700000000000,
+        dataMessage: {
+          message: 'see attachment',
+          groupInfo: { groupId: 'SIGNAL_GROUP' },
+          quote: { id: 555, text: 'Ticket #T000003 from Alice Language: en' },
+          attachments: [{ id: 'file-1', contentType: 'image/png' }],
+        },
+      },
+    } as unknown as SignalMessage);
+    ctx.session.admin = admin;
+    return ctx;
+  }
+
+  function expectNothingHappened(bot: Record<string, jest.Mock>) {
+    for (const send of Object.values(bot)) expect(send).not.toHaveBeenCalled();
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockSendMessage).not.toHaveBeenCalled();
+    expect(mockReply).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    cache.ticketSent = {};
+    mockGetTicketByUserId.mockResolvedValue(customerTicket);
+  });
+
+  it.each(types)('ignores a %s of a non-staff member in an unrelated group', async (type) => {
+    const bot = makeBot();
+    await files.fileHandler(type, bot as unknown as Addon, groupCtx('-100777', false));
+    expectNothingHappened(bot);
+  });
+
+  it('ignores a banned user in a group and does not replace the ban with an open ticket', async () => {
+    // A ban is stored under the category BANNED, so the lookup without a category finds nothing
+    mockGetTicketByUserId.mockResolvedValue(null);
+    const bot = makeBot();
+    await files.fileHandler('photo', bot as unknown as Addon, groupCtx('-100777', false));
+    expectNothingHappened(bot);
+  });
+
+  it('still sends a file of staff in the staff chat to the customer', async () => {
+    (db.getTicketByInternalId as jest.Mock).mockResolvedValueOnce(customerTicket);
+    const bot = makeBot();
+    const ctx = groupCtx('-100123', true);
+    ctx.message.from.id = '900';
+    ctx.message.caption = 'the manual';
+    ctx.message.reply_to_message.text = 'Ticket #T000003 from Alice Language: en';
+    ctx.message.external_reply = { message_id: 555 };
+
+    await files.fileHandler('document', bot as unknown as Addon, ctx);
+
+    expect(mockGetTicketByUserId).toHaveBeenLastCalledWith('42', null);
+    expect(bot.sendDocument).toHaveBeenCalledTimes(1);
+    expect(bot.sendDocument).toHaveBeenCalledWith('42', 'file-1', { caption: 'the manual', reply_markup: {} });
+  });
+
+  it.each(types)('still sends a %s from a private chat to the staff chat', async (type) => {
+    const bot = makeBot();
+    const ctx = makeCtx();
+    ctx.session.modeData = { ...newSession };
+    await files.fileHandler(type, bot as unknown as Addon, ctx);
+    expect(bot[methods[type]]).toHaveBeenCalledTimes(1);
+    expect(bot[methods[type]].mock.calls[0].slice(0, 2)).toEqual(['-100123', 'file-1']);
+  });
+
+  it('ignores a file of a member without staff rights in a Signal group', async () => {
+    const bot = makeBot();
+    await files.fileHandler('photo', bot as unknown as Addon, signalGroupCtx(false));
+    expectNothingHappened(bot);
+  });
+
+  it('still sends a file of staff in a Signal group to the customer', async () => {
+    (db.getTicketByInternalId as jest.Mock).mockResolvedValueOnce(customerTicket);
+    const bot = makeBot();
+    await files.fileHandler('photo', bot as unknown as Addon, signalGroupCtx(true));
+    expect(db.getTicketByInternalId).toHaveBeenCalledWith(555);
+    expect(bot.sendPhoto).toHaveBeenCalledTimes(1);
+    expect(bot.sendPhoto).toHaveBeenCalledWith('42', 'file-1', { caption: 'see attachment', reply_markup: {} });
   });
 });
 
