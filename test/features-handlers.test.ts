@@ -384,6 +384,46 @@ describe('voice notes, audio and round videos', () => {
   });
 });
 
+// ---------------------------------------------------------------- receiver of a file
+describe('receiver of a file', () => {
+  // As created by initSession() in src/addons/telegram/index.ts
+  const newSession = { ticketid: '', userid: '', name: null, category: '' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    cache.ticketSent = {};
+    mockGetTicketByUserId.mockResolvedValue({ ticketId: 3, userid: '42', status: 'open', messenger: 'telegram' });
+  });
+
+  it.each([
+    ['photo', 'sendPhoto'],
+    ['video', 'sendVideo'],
+    ['document', 'sendDocument'],
+    ['voice', 'sendVoice'],
+  ])('sends a %s of a user with a new session to the staff chat', async (type, method) => {
+    const send = jest.fn().mockResolvedValue('701');
+    const ctx = makeCtx();
+    ctx.session.modeData = { ...newSession };
+
+    await files.fileHandler(type, { [method]: send } as unknown as Addon, ctx);
+
+    expect(send).toHaveBeenCalledWith('-100123', 'file-1', {
+      caption: expect.stringContaining('Ticket #T000003 from Alice'),
+      reply_markup: {},
+    });
+  });
+
+  it('sends a file to the other side of an open private chat', async () => {
+    const sendPhoto = jest.fn().mockResolvedValue('702');
+    const ctx = makeCtx();
+    ctx.session.modeData = { ticketid: '3', userid: '77', name: 'Bob', category: '' };
+
+    await files.fileHandler('photo', { sendPhoto } as unknown as Addon, ctx);
+
+    expect(sendPhoto).toHaveBeenCalledWith('77', 'file-1', expect.anything());
+  });
+});
+
 // ---------------------------------------------------------------- handlers
 describe('handler registration and command matching', () => {
   type Handler = (ctx: Context) => unknown;
