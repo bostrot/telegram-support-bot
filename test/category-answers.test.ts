@@ -38,7 +38,7 @@ jest.mock('../src/db', () => ({
   reopen: jest.fn(), closeAll: jest.fn(), getAllUsers: jest.fn().mockResolvedValue([{ userid: '77', messenger: 'telegram' }]),
   addTags: jest.fn(), addInternalNote: jest.fn(), getInternalNotes: jest.fn().mockResolvedValue([]),
   getConversationHistory: jest.fn().mockResolvedValue([]),
-  setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), getTicketByInternalId: jest.fn().mockResolvedValue(null),
+  ban: jest.fn(), setFirstResponseAt: jest.fn(), recordAnalyticsEvent: jest.fn(), getTicketByInternalId: jest.fn().mockResolvedValue(null),
   findTicket: jest.fn(async (id) => mockFind(id)),
   getByTicketId: jest.fn(async (id) => mockFind(id)),
   getTicketById: jest.fn(async (id, category) => {
@@ -114,7 +114,7 @@ it('gives no staff rights in other groups', async () => {
   expect(textsTo(sent, 77)).toEqual([]);
 });
 
-const changes = () => [db.add, db.reopen, db.closeAll, db.addTags, db.addInternalNote, db.setFirstResponseAt, db.addTicketMessage];
+const changes = () => [db.add, db.ban, db.reopen, db.closeAll, db.addTags, db.addInternalNote, db.setFirstResponseAt, db.addTicketMessage];
 const expectNoChange = () => changes().forEach((change) => expect(change).not.toHaveBeenCalled());
 
 // Once with an id in quotes and once without
@@ -188,4 +188,29 @@ it('reopens and unbans only within the category, and everywhere from the main st
   expect(db.add).toHaveBeenLastCalledWith('77', 'closed', 'Orders', 'telegram');
   await receive(bot, reply(group(-100), command('/reopen')));
   expect(db.reopen).toHaveBeenLastCalledWith('77', '', 'telegram');
+});
+
+describe.each([['main staff chat', -100, ''], ['group of the category', -200, 'Orders']])('a ban in the %s', (_name, chatId, category) => {
+  const orders = mockFind(7);
+  beforeEach(() => {
+    (db.ban as jest.Mock).mockImplementation(async (id) => { mockFind(id).status = 'banned'; });
+  });
+  afterEach(() => {
+    Object.assign(orders, { status: 'open', messenger: 'telegram' });
+  });
+
+  it.each(['telegram', 'signal'])('is lifted with /unban as a reply to the same message, for a user of %s', async (messenger) => {
+    orders.messenger = messenger;
+    expect(textsTo(await receive(bot, reply(group(chatId), command('/ban'))), chatId)).toEqual(['User with ticket #T000007 Banned']);
+    expect(db.ban).toHaveBeenCalledWith(7);
+    expect(textsTo(await receive(bot, reply(group(chatId), command('/unban'))), chatId)).toEqual(['User with ticket #T000007 unbanned']);
+    expect(db.add).toHaveBeenLastCalledWith('77', 'closed', category, messenger);
+  });
+
+  it('keeps answers from the user', async () => {
+    await receive(bot, reply(group(chatId), command('/ban')));
+    const sent = await receive(bot, reply(group(chatId), { text: 'our answer' }));
+    expect(textsTo(sent, 77)).toEqual([]);
+    expect(textsTo(sent, chatId)).toEqual([CLOSED]);
+  });
 });

@@ -34,6 +34,7 @@ jest.mock('../src/db', () => {
   return {
     checkBan: jest.fn(), addIdAndName: jest.fn(), setFirstResponseAt: jest.fn(),
     addTicketMessage: jest.fn((id, sender, _sender, text) => later(() => mockMemory.push(`${id} ${sender} ${text}`))),
+    addAlbumMessage: jest.fn().mockResolvedValue(undefined),
     recordAnalyticsEvent: jest.fn((type, ticketId) => later(() => mockEvents.push({ type, ticketId }))),
     isNewTicket: jest.fn((id) => later(() => mockEvents
       .filter((e) => e.ticketId === id && ['ticket_created', 'ticket_closed'].includes(e.type)).pop()?.type !== 'ticket_created')),

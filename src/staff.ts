@@ -208,7 +208,8 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
       ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
     }
   }
-  return ticket?.ticketId && mayHandle(ctx, ticket) ? ticket : null;
+  // A banned user gets no answers until the ban is lifted
+  return ticket?.ticketId && ticket.status !== 'banned' && mayHandle(ctx, ticket) ? ticket : null;
 }
 
 /** The name of the user a ticket belongs to, for the staff chat. */
@@ -219,10 +220,11 @@ function customerName(ctx: Context, ticket: ISupportee): string | null {
 
 /**
  * The text of an internal note (`!note` or `!internal` prefix, in any case, followed by white
- * space or by nothing), or null for a message that is meant for the user.
+ * space, a colon, a comma or nothing), or null for a message that is meant for the user.
+ * Only for messages of staff: what a user writes is never a note.
  */
 function internalNote(message: string): string | null {
-  const match = message.match(/^\s*!(?:note|internal)(?:\s+([\s\S]*))?$/i);
+  const match = message.match(/^\s*!(?:note|internal)(?:[\s:,]+([\s\S]*))?$/i);
   return match && (match[1] ?? '').trim();
 }
 

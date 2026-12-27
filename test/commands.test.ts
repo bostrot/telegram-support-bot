@@ -14,6 +14,7 @@ jest.mock('../src/db', () => ({
   open: jest.fn().mockResolvedValue([]), // Mock the open function (async)
   getByTicketId: jest.fn().mockResolvedValue({ userid: 'user123', id: { toString: () => 'ticket1' } }),
   findTicket: jest.fn().mockResolvedValue({ userid: 'user123', id: { toString: () => 'ticket1' }, category: null }),
+  ban: jest.fn().mockResolvedValue(undefined),
   reopen: jest.fn().mockResolvedValue(undefined), // Add reopen mock (async)
   add: jest.fn().mockResolvedValue(undefined),    // Add add mock (async)
   addTicketMessage: jest.fn().mockResolvedValue(undefined),

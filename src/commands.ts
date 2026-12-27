@@ -266,7 +266,7 @@ const banCommand = async (ctx: Context): Promise<void> => {
   }
   const { ticket, ticketIdStr } = resolved;
 
-  await db.add(ticket.userid, 'banned', '', ctx.messenger);
+  await db.ban(ticket.ticketId);
   await middleware.sendMessage(
     ctx.chat.id,
     ctx.messenger,
@@ -316,7 +316,7 @@ const unbanCommand = async (ctx: Context): Promise<void> => {
   }
   const { ticket, ticketIdStr } = resolved;
 
-  await db.add(ticket.userid, 'closed', ownCategory(ctx, ticket), ctx.messenger);
+  await db.add(ticket.userid, 'closed', ownCategory(ctx, ticket), ticket.messenger);
   await middleware.sendMessage(
     ctx.chat.id,
     ctx.messenger,

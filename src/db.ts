@@ -73,6 +73,8 @@ export interface ITicketMessage extends mongoose.Document {
   sender_id: string;
   text: string;
   timestamp: Date;
+  /** The album the files of this entry belong to. */
+  album?: string;
 }
 
 const TicketMessageSchema = new mongoose.Schema<ITicketMessage>({
@@ -81,6 +83,7 @@ const TicketMessageSchema = new mongoose.Schema<ITicketMessage>({
   sender_id: { type: String, default: '' },
   text: { type: String, required: true },
   timestamp: { type: Date, default: Date.now },
+  album: { type: String, required: false },
 });
 
 const TicketMessage = mongoose.model('TicketMessage', TicketMessageSchema);
@@ -229,6 +232,14 @@ export const addNewTicket = async (
   return ticketId;
 };
 
+/**
+ * Bans the user of a ticket. The ticket keeps its number and category, so that staff find it
+ * again to lift the ban.
+ */
+export async function ban(ticketId: number): Promise<void> {
+  await Supportee.updateOne({ ticketId }, { $set: { status: 'banned' } });
+}
+
 export async function getByTicketId(
   ticketId: string,
 ): Promise<ISupportee | null> {
@@ -316,20 +327,6 @@ export const add = async (
       doc,
       { upsert: true }
     );
-  } else if (status === 'banned') {
-    const filter: LooseFilter = { messenger, userid };
-    const doc: mongoose.AnyObject = {
-      userid,
-      messenger,
-      ticketId: await getNextTicketId(),
-      status: 'banned',
-      category: 'BANNED',
-    };
-    result = await Supportee.findOneAndReplace(
-      filter,
-      doc,
-      { upsert: true }
-    );
   }
   const writeResult = result as { modifiedCount?: number } | null | undefined;
   return writeResult?.modifiedCount ?? 0;
@@ -382,17 +379,20 @@ export async function getAllUsers(): Promise<Array<{ userid: string; messenger: 
 
 // --- Ticket Message methods (conversation memory) ---
 
+/** How many messages per ticket are kept (llm_memory_depth); 0 turns the memory off. */
+const memoryDepth = (): number => cache.config.llm_memory_depth ?? 10;
+
 export async function addTicketMessage(
   ticketId: number,
   sender: 'user' | 'staff' | 'ai',
   senderId: string,
   text: string,
+  album?: string,
 ): Promise<void> {
   try {
-    const msg = new TicketMessage({ ticketId, sender, sender_id: senderId, text });
-    await msg.save();
-    // Keep only last N messages per ticket (configurable)
-    const depth = cache.config.llm_memory_depth || 10;
+    const depth = memoryDepth();
+    if (depth > 0) await new TicketMessage({ ticketId, sender, sender_id: senderId, text, album }).save();
+    // Keep only last N messages per ticket; when the memory was turned off, none
     const excess = await TicketMessage.find({ ticketId })
       .sort({ timestamp: -1 })
       .skip(depth);
@@ -405,12 +405,42 @@ export async function addTicketMessage(
   }
 }
 
+/**
+ * Keeps an album of a user as one message, whose files arrive one by one. Not for calls
+ * at the same time for one ticket.
+ *
+ * @param file - What to keep for a file when it is the first one of the album.
+ * @param caption - The text of the file, if it has one.
+ */
+export async function addAlbumMessage(
+  ticketId: number,
+  senderId: string,
+  album: string,
+  file: string,
+  caption: string,
+): Promise<void> {
+  if (memoryDepth() <= 0) return addTicketMessage(ticketId, 'user', senderId, file);
+  try {
+    const entry = await TicketMessage.findOne({ ticketId, album });
+    if (!entry) {
+      await addTicketMessage(ticketId, 'user', senderId, `${file} ${caption}`.trim(), album);
+    } else if (caption) {
+      entry.text = `${entry.text} ${caption}`;
+      await entry.save();
+    }
+  } catch (err) {
+    log.error('DB addAlbumMessage error:', err);
+  }
+}
+
 export async function getConversationHistory(
   ticketId: number,
   depth?: number,
 ): Promise<ITicketMessage[]> {
+  const limit = depth ?? memoryDepth();
+  // MongoDB takes a limit of 0 for no limit
+  if (limit <= 0) return [];
   try {
-    const limit = depth || (cache.config.llm_memory_depth ?? 10);
     return await TicketMessage.find({ ticketId })
       .sort({ timestamp: -1 })
       .limit(limit)
@@ -449,6 +479,20 @@ export async function isNewTicket(ticketId: number): Promise<boolean> {
     log.error('DB isNewTicket error:', err);
     return false;
   }
+}
+
+/**
+ * When a user or staff last wrote in a ticket, or null when nothing is known. The
+ * conversation memory alone does not tell: it may be turned off.
+ */
+export async function getLastActivity(ticketId: number): Promise<Date | null> {
+  const newest = { timestamp: -1 } as const;
+  const [message, event] = await Promise.all([
+    TicketMessage.findOne({ ticketId }).sort(newest),
+    AnalyticsEvent.findOne({ ticketId, type: { $in: ['ticket_created', 'staff_reply'] } }).sort(newest),
+  ]);
+  const latest = Math.max(message?.timestamp.getTime() ?? 0, event?.timestamp.getTime() ?? 0);
+  return latest > 0 ? new Date(latest) : null;
 }
 
 export async function getAnalyticsEvents(

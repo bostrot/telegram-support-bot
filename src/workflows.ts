@@ -98,11 +98,9 @@ export async function checkAutoClose(): Promise<void> {
 
         for (const ticket of openTickets) {
             // Check if there's been recent activity
-            const messages = await db.TicketMessage.find({ ticketId: ticket.ticketId })
-                .sort({ timestamp: -1 })
-                .limit(1);
+            const lastActivity = await db.getLastActivity(ticket.ticketId);
 
-            if (messages.length === 0 || new Date(messages[0].timestamp) < cutoffDate) {
+            if (!lastActivity || lastActivity < cutoffDate) {
                 await db.add(ticket.userid, 'closed', ticket.category, ticket.messenger);
                 await db.setClosedAt(ticket.ticketId);
                 await db.recordAnalyticsEvent('ticket_closed', ticket.ticketId, null, { reason: 'auto_close_inactivity' });
