@@ -111,11 +111,23 @@ function confirmToStaff(ctx: Context, sent: string | null, name: string | null):
   }
 }
 
+// Albums that belong to an internal note
+const noteAlbums = new Set<string>();
+
 /**
  * Sends a file staff posted as the answer to a ticket to its user. Like a text, a file
  * that answers nothing stays in the group.
  */
 async function answerWithFile(file: OutgoingFile, ctx: Context): Promise<void> {
+  const caption = ctx.message.caption || '';
+  const note = staff.internalNote(caption);
+  const album = ctx.message.media_group_id;
+  // Only the first file of an album has the caption; the others must stay internal as well
+  if (note !== null && album) {
+    noteAlbums.add(album);
+    setTimeout(() => noteAlbums.delete(album), 60_000).unref();
+  }
+
   const ticket = await staff.findRepliedTicket(ctx);
   if (ticket === undefined) return;
   if (!ticket) {
@@ -123,12 +135,11 @@ async function answerWithFile(file: OutgoingFile, ctx: Context): Promise<void> {
     return;
   }
 
-  const caption = ctx.message.caption || '';
-  const note = staff.internalNote(caption);
   if (note !== null) {
     await team.addInternalNoteCommand(ctx, ticket.ticketId, note);
     return;
   }
+  if (album && noteAlbums.has(album)) return;
 
   const sent = await sendFile(file, ticket.userid, ticket.messenger, caption);
   confirmToStaff(ctx, sent, staff.customerName(ctx, ticket));
