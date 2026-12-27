@@ -49,8 +49,8 @@ If Telegram can't parse the formatting of a text message (for example because a 
 **Analytics & integrations (v5)**
 - [x] `/stats`, daily summary posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off; `daily_summary_skip_empty: true` skips quiet days), CSAT rating survey on close
 - [x] Webhooks (`ticket.created`, `ticket.replied`, `ticket.closed`, `ticket.banned`, `csat.rated`, `ticket.escalated`) with HMAC signature. `ticket.created` comes once per ticket, whether it starts with a text or a file, and again when the user writes after it was closed
-- [x] Staff groups on Telegram _or_ Signal; embeddable web chat widget
-- [x] Experimental Slack and Discord addons
+- [x] Staff groups on Telegram _or_ Signal; embeddable web chat widget. Files are only passed on when user and staff use the same messenger; otherwise the sender is told that the file did not arrive
+- [x] Experimental Slack and Discord addons (text only)
 
 **AI**
 - [x] LLM auto-replies from your own knowledge base (OpenAI or any OpenAI-compatible endpoint, e.g. LiteLLM)

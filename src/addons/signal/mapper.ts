@@ -59,6 +59,8 @@ export function mapSignalMessageToContext(signalMsg: SignalMessage): Context {
         },
         getFile: () => {},
         caption: dataMessage.message,
+        // Several files in one message are what Telegram calls an album
+        media_group_id: (dataMessage.attachments?.length ?? 0) > 1 ? String(messageId) : undefined,
       },
       chat: chat,
       session: {
