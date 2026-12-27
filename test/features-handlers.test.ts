@@ -27,6 +27,7 @@ jest.mock('../src/db', () => ({
   getTicketById: jest.fn().mockResolvedValue(null),
   checkBan: jest.fn().mockResolvedValue(null),
   recordAnalyticsEvent: jest.fn().mockResolvedValue(undefined),
+  isNewTicket: jest.fn().mockResolvedValue(false),
   setFirstResponseAt: jest.fn().mockResolvedValue(undefined),
   setClosedAt: jest.fn().mockResolvedValue(undefined),
   open: jest.fn().mockResolvedValue([]),
@@ -462,6 +463,7 @@ describe('files in groups', () => {
       },
     } as unknown as SignalMessage);
     ctx.session.admin = admin;
+    if (admin) ctx.chat.id = '-100123'; // Staff write in the staff chat
     return ctx;
   }
 

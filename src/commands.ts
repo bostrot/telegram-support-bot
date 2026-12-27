@@ -10,6 +10,7 @@ import * as workflows from './workflows';
 import { extractSupporteeId } from './staff';
 import * as webhooks from './webhooks';
 import { matchArg } from './match';
+import { resetSpamLimit } from './spam';
 import { encodeRefCode, parseRefCode } from './refcode';
 import { isMainStaffChat, isTrustedReply, mayHandle, ownCategories } from './staffgroup';
 
@@ -209,7 +210,7 @@ const closeCommand = async (ctx: Context): Promise<void> => {
   ).catch(log.error);
   delete cache.ticketIDs[userId];
   delete cache.ticketStatus[userId];
-  delete cache.ticketSent[userId];
+  resetSpamLimit(userId);
 };
 
 /**
@@ -233,7 +234,7 @@ const userCloseCommand = async (ctx: Context): Promise<void> => {
 
   delete cache.ticketIDs[userId];
   delete cache.ticketStatus[userId];
-  delete cache.ticketSent[userId];
+  resetSpamLimit(userId);
 
   await middleware.reply(ctx, `${language.ticket} #T${paddedTicket} ${language.closed}`);
   const staffTarget = ctx.session.group && ctx.session.group !== cache.config.staffchat_id

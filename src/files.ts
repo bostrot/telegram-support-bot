@@ -7,6 +7,7 @@ import { Addon, Context } from './interfaces';
 import * as log from './logger'
 import { userRefCodeLine } from './refcode';
 import { oneAtATime } from './queue';
+import { recordFile } from './usermessage';
 import { countMessage } from './spam';
 import { categoryGroup } from './categorygroup';
 
@@ -169,6 +170,8 @@ async function forwardUserFile(file: OutgoingFile, ctx: Context): Promise<void> 
   if (session.modeData?.userid) {
     await sendFile(file, session.modeData.userid, ctx.messenger, caption, replyMarkup(ctx));
   } else {
+    // Not awaited: a slow webhook must not hold the file back
+    recordFile(ticket, ctx, file.type).catch(log.error);
     const messageId = await sendFile(file, config.staffchat_id, config.staffchat_type, caption);
     if (messageId) {
       db.addIdAndName(ticketId, messageId, message.from.first_name);
