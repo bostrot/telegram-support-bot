@@ -88,7 +88,7 @@ describe.each([['staff chat', STAFF_CHAT], ['category group', SALES_GROUP]])('"R
 
   it('keeps answers to other tickets going to the right customer', async () => {
     await receive(bot, press(ann, chat, BUTTON));
-    const olafsTicket = { ticketId: 6, userid: '78', name: 'Olaf', messenger: 'telegram', status: 'open' };
+    const olafsTicket = { ticketId: 6, userid: '78', name: 'Olaf', messenger: 'telegram', status: 'open', category: 'Sales' };
     (db.getTicketById as jest.Mock).mockResolvedValue(olafsTicket);
     findTicket.mockResolvedValue(olafsTicket);
     const reply = message(ben, chat, {

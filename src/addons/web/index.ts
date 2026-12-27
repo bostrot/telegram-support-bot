@@ -1,4 +1,4 @@
-import fakectx from '../fakectx';
+import fakectx, {webContext} from '../fakectx';
 import {ticketHandler} from '../../text';
 import cache from '../../cache';
 import TelegramAddon from '../telegram';
@@ -49,12 +49,10 @@ const init = function(bot: TelegramAddon) {
         emit: (arg0: string, arg1: any) => void;
         id: string;
       }) => {
+          const session = {...fakectx.session};
           socket.on('chat', (msg: string) => {
             socket.emit('chat_user', msg);
-            fakectx.message.from.id = 'WEB' + socket.id;
-            fakectx.message.chat.id = 'WEB' + socket.id;
-            fakectx.message.text = msg;
-            ticketHandler(bot, fakectx);
+            ticketHandler(bot, webContext(socket.id, session, msg));
           });
           socket.on('disconnect', () => log.info('Disconnected'));
         },

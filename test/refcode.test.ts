@@ -27,6 +27,7 @@ jest.mock('../src/cache', () => ({
   __esModule: true,
   default: {
     config: {
+      staffchat_id: '-100123',
       language: {
         ticketDetails: 'Ticket details',
         customer: 'customer',
@@ -59,7 +60,8 @@ const makeCtx = (isAdmin: boolean, text: string, match?: string): Context =>
     },
     messenger: Messenger.TELEGRAM,
     session: { admin: isAdmin },
-    chat: { id: 'chat123', first_name: 'John', username: 'john', type: 'private' },
+    // Staff write in the main staff chat
+    chat: { id: isAdmin ? cache.config.staffchat_id : 'chat123', first_name: 'John', username: 'john', type: 'private' },
     from: { username: 'john', id: 'user123' },
   } as unknown as Context);
 

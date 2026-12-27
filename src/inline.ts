@@ -30,7 +30,8 @@ const removeKeyboard = () => ({
 const createCategoryHandler = (category: any) => (ctx: Context) => {
   ctx.session.mode = '';
   ctx.session.modeData = {} as ModeData;
-  if (category.msg !== undefined) {
+  // `msg` is optional; an empty one (`msg:`) counts as not set
+  if (category.msg) {
     middleware.reply(ctx, category.msg);
   } else {
     middleware.reply(

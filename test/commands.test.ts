@@ -22,6 +22,7 @@ jest.mock('../src/db', () => ({
 
 jest.mock('../src/cache', () => ({
   config: {
+    staffchat_id: '-100123',
     language: {
       helpCommandText: 'Help: /start, /help',
       helpCommandStaffText: 'Staff: /clear, /open, /close',
@@ -99,8 +100,9 @@ describe('Commands Module', () => {
       groupAdmin: null,
       getSessionKey: () => '',
     },
+    // Staff write in the main staff chat
     chat: {
-      id: 'chat123',
+      id: isAdmin ? cache.config.staffchat_id : 'chat123',
       first_name: 'John',
       username: 'john_doe',
       type: 'private',

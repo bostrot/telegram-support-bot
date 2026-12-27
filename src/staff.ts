@@ -7,6 +7,7 @@ import * as log from './logger'
 import * as webhooks from './webhooks';
 import * as analytics from './analytics';
 import * as team from './team';
+import { isTrustedReply, mayHandle } from './staffgroup';
 
 const escapeRegex = (str: string): string => str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -149,7 +150,7 @@ async function forwardReplyToParent(ctx: Context, ticket: ISupportee, staffMessa
  *
  * @param ctx - The bot context.
  * @returns undefined when the message answers nothing, null when no ticket belongs to the
- *   message it replies to.
+ *   message it replies to or the ticket is not for this group.
  */
 async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | undefined> {
   const replyMsg = ctx.message?.reply_to_message;
@@ -158,6 +159,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
   const replyText = replyMsg.text || replyMsg.caption;
   const replyMessageId = ctx.message.external_reply?.message_id;
   if (!replyText && !replyMessageId) return undefined;
+  if (!isTrustedReply(ctx)) return undefined;
 
   let ticket: ISupportee | null = null;
   if (replyMessageId) {
@@ -178,7 +180,7 @@ async function findRepliedTicket(ctx: Context): Promise<ISupportee | null | unde
       ticket = await db.getTicketByUserId(supporteeId, ctx.session.groupCategory);
     }
   }
-  return ticket?.ticketId ? ticket : null;
+  return ticket?.ticketId && mayHandle(ctx, ticket) ? ticket : null;
 }
 
 /** The name of the user a ticket belongs to, for the staff chat. */
