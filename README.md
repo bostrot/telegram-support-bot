@@ -87,7 +87,7 @@ translate_enabled: false      # translate staff replies to translate_target_lang
 
 ## 📜 Commands
 
-Staff commands (used in the staff group, mostly as a reply to a ticket):
+Staff commands (used in the staff group, mostly as a reply to a ticket, which may be a text, photo or file):
 
 - `/open` – list open tickets · `/close` – close a ticket · `/reopen` – reopen it · `/clear` – close all tickets
 - `/ban` / `/unban` – block or unblock a user (reply to the same ticket message, in the staff chat or the group of the category)

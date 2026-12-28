@@ -199,8 +199,9 @@ export function registerCommonHandlers(addon: Addon, keys?: string[][]) {
     if (cannedText) {
       // If replying to a ticket, send the canned response as reply
       const replyMsg = ctx.message?.reply_to_message;
-      if (replyMsg && replyMsg.text) {
-        const replyText = replyMsg.text || replyMsg.caption;
+      // Tickets with a photo or file have their header in the caption
+      const replyText = replyMsg?.text || replyMsg?.caption;
+      if (replyText) {
         const match = replyText.match(/#T(.*)/);
         if (match) {
           // Put the canned text on the context and run the regular chat handler with it —
