@@ -15,6 +15,10 @@ import { categoryGroup } from './categorygroup';
 import { announce, countForStatistics, remember } from './usermessage';
 
 const TIME_BETWEEN_CONFIRMATION_MESSAGES = 86400000; // 24 hours
+const TIME_BETWEEN_OFFLINE_NOTICES = 43200000; // 12 hours
+
+// When users were told that support is closed. Not in the session, which some messengers don't keep.
+const offlineNotices = new Map<string, number>();
 
 /**
  * Generates a ticket message with triage prefix and priority indicators.
@@ -238,13 +242,16 @@ async function recordText(ticket: ISupportee, ctx: Context, autoReplyInfo?: stri
  * @param ctx - Bot context.
  * @param chatId - The chat id for sending confirmation.
  * @param autoReplyInfo - Optional auto-reply info.
+ * @param confirm - Whether the user may get the confirmation message.
+ * @returns Whether the message reached staff.
  */
 async function processTicket(
   ticket: ISupportee,
   ctx: Context,
   chatId: string,
   autoReplyInfo?: string,
-) {
+  confirm = true,
+): Promise<boolean> {
   const { config } = cache;
 
   // Send ticket message to staff chat and, if a category was picked, to its group
@@ -262,21 +269,35 @@ async function processTicket(
   // Send confirmation if applicable
   if (
     delivered &&
+    confirm &&
     !autoReplyInfo &&
     config.autoreply_confirmation &&
     (ctx.session.lastContactDate === undefined ||
       ctx.session.lastContactDate < Date.now() - TIME_BETWEEN_CONFIRMATION_MESSAGES)
   ) {
     ctx.session.lastContactDate = Date.now();
-    const confirmationMsg =
-      config.language.confirmationMessage +
-      '\n' +
-      (config.show_user_ticket
-        ? `${config.language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')}`
-        : '') +
-      userRefCodeLine(ticket.ticketId, ticket.messenger);
-    sendMessage(chatId, ticket.messenger, confirmationMsg).catch(log.error);
+    sendMessage(chatId, ticket.messenger, withTicketId(config.language.confirmationMessage, ticket)).catch(log.error);
   }
+  return delivered;
+}
+
+/** Adds the ticket id and reference code to a text for the user, as far as they are shown to users. */
+function withTicketId(text: string, ticket: ISupportee): string {
+  const { config } = cache;
+  return text +
+    '\n' +
+    (config.show_user_ticket
+      ? `${config.language.ticket} #T${ticket.ticketId.toString().padStart(6, '0')}`
+      : '') +
+    userRefCodeLine(ticket.ticketId, ticket.messenger);
+}
+
+/** Tells a user whose message went to staff outside business hours that the answer will take a while. */
+function sendOfflineNotice(ticket: ISupportee, ctx: Context): void {
+  const user = `${ctx.messenger}:${ctx.message.from.id}`;
+  if ((offlineNotices.get(user) ?? 0) > Date.now() - TIME_BETWEEN_OFFLINE_NOTICES) return;
+  offlineNotices.set(user, Date.now());
+  reply(ctx, withTicketId(workflows.offlineNotice(), ticket)).catch(log.error);
 }
 
 /**
@@ -319,10 +340,12 @@ async function sendToStaff(
 async function chat(ctx: Context, chat: { id: string }) {
   const { config } = cache;
 
-  // Check business hours — if outside hours, send offline message and skip processing
-  if (!workflows.isWithinBusinessHours()) {
-    const offlineMsg = config.language.businessHoursClosed || 'Our support team is currently offline. We will respond during business hours.';
-    reply(ctx, offlineMsg);
+  // Outside business hours staff only get the message with forward_messages
+  const isOpen = workflows.isWithinBusinessHours();
+  if (isOpen) {
+    offlineNotices.clear();
+  } else if (!workflows.forwardsOutsideBusinessHours()) {
+    reply(ctx, workflows.offlineNotice());
     return;
   }
 
@@ -343,13 +366,15 @@ async function chat(ctx: Context, chat: { id: string }) {
     const ticket = await db.getTicketByUserId(chat.id, ctx.session.groupCategory);
     if (ticket) {
       await recordText(ticket, ctx, autoReplyInfo);
-      await processTicket(ticket, ctx, chat.id, autoReplyInfo);
+      const delivered = await processTicket(ticket, ctx, chat.id, autoReplyInfo, isOpen);
+      if (delivered && !isOpen && !autoReplyInfo) sendOfflineNotice(ticket, ctx);
     }
   } else if (verdict === 'ok') {
     const ticket = await db.getTicketByUserId(userId, ctx.session.groupCategory);
     if (!ticket) return;
     await recordText(ticket, ctx, autoReplyInfo);
-    await sendToStaff(ticket, ctx, autoReplyInfo);
+    const { delivered } = await sendToStaff(ticket, ctx, autoReplyInfo);
+    if (delivered && !isOpen && !autoReplyInfo) sendOfflineNotice(ticket, ctx);
   } else if (verdict === 'limit') {
     sendMessage(chat.id, ctx.messenger, config.language.blockedSpam).catch(log.error);
   }
