@@ -78,6 +78,7 @@ jest.mock('fancy-log', () => ({
 }));
 
 import * as users from '../src/users';
+import { resetSpamLimit } from '../src/spam';
 import { Context, Messenger } from '../src/interfaces';
 import cache from '../src/cache';
 
@@ -299,10 +300,17 @@ describe('Users Module', () => {
       
       mockGetTicketByUserId.mockResolvedValue(mockTicket);
       mockSendMessage.mockResolvedValue('msg_id_127');
+      jest.useFakeTimers();
+      // Forget what earlier tests counted for this sender
+      resetSpamLimit('user123');
 
       await users.chat(ctx, { id: 'chat123' });
-      // Test passes if no errors are thrown
-      expect(true).toBe(true);
+      jest.advanceTimersByTime(cache.config.spam_time - 1);
+      expect(cache.ticketSent['user123']).toBe(0);
+
+      jest.advanceTimersByTime(1);
+      expect(cache.ticketSent['user123']).toBeUndefined();
+      jest.useRealTimers();
     });
   });
 });

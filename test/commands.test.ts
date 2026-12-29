@@ -180,21 +180,29 @@ describe('Commands Module', () => {
 
       await commands.openCommand(ctx);
 
-      // Function should return early for non-admin users
+      expect(db.open).not.toHaveBeenCalled();
+      expect(mockReply).not.toHaveBeenCalled();
     });
   });
 
   describe('closeCommand', () => {
     it('should handle ticket closing for admin users', async () => {
       const ctx = createMockContext(true);
+      ctx.message.reply_to_message.from.is_bot = true;
+
       await commands.closeCommand(ctx);
-      expect(true).toBe(true); // Test passes if no errors thrown
+
+      expect(db.add).toHaveBeenCalledWith('user123', 'closed', '', undefined);
+      expect(mockReply).toHaveBeenCalledWith(ctx, 'Ticket #T001001 closed');
     });
 
-    it('should not fail when called', async () => {
+    it('closes nothing when the reply is not to a bot message', async () => {
       const ctx = createMockContext(true);
+
       await commands.closeCommand(ctx);
-      expect(true).toBe(true);
+
+      expect(db.add).not.toHaveBeenCalled();
+      expect(mockReply).not.toHaveBeenCalled();
     });
 
     it('records the close, so /stats and the daily summary see the ticket as resolved', async () => {
@@ -241,25 +249,43 @@ describe('Commands Module', () => {
 
   describe('reopenCommand', () => {
     it('should handle ticket reopening for admin users', async () => {
+      (db.findTicket as jest.Mock).mockResolvedValueOnce({
+        userid: 'user123', ticketId: 1001, category: 'support', messenger: Messenger.SIGNAL,
+      });
       const ctx = createMockContext(true);
+
       await commands.reopenCommand(ctx);
-      expect(true).toBe(true);
+
+      expect(db.reopen).toHaveBeenCalledWith('user123', '', ctx.messenger);
+      expect(mockSendMessage).toHaveBeenCalledWith(ctx.chat.id, ctx.messenger, expect.stringContaining('#T001001'));
     });
   });
 
   describe('banCommand', () => {
     it('should handle user banning for admin users', async () => {
+      (db.findTicket as jest.Mock).mockResolvedValueOnce({
+        userid: 'user123', ticketId: 1001, category: 'support', messenger: Messenger.SIGNAL,
+      });
       const ctx = createMockContext(true);
+
       await commands.banCommand(ctx);
-      expect(true).toBe(true);
+
+      expect(db.ban).toHaveBeenCalledWith(1001);
+      expect(mockSendMessage).toHaveBeenCalledWith(ctx.chat.id, ctx.messenger, expect.stringContaining('#T001001 banned'));
     });
   });
 
   describe('unbanCommand', () => {
     it('should handle user unbanning for admin users', async () => {
+      (db.findTicket as jest.Mock).mockResolvedValueOnce({
+        userid: 'user123', ticketId: 1001, category: 'support', messenger: Messenger.SIGNAL,
+      });
       const ctx = createMockContext(true);
+
       await commands.unbanCommand(ctx);
-      expect(true).toBe(true);
+
+      expect(db.add).toHaveBeenCalledWith('user123', 'closed', '', Messenger.SIGNAL);
+      expect(mockSendMessage).toHaveBeenCalledWith(ctx.chat.id, ctx.messenger, expect.stringContaining('#T001001 unbanned'));
     });
   });
 

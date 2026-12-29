@@ -93,47 +93,44 @@ describe('Database Module', () => {
 
   describe('closeAll', () => {
     it('should call closeAll function', async () => {
-      if (db.closeAll) {
-        await db.closeAll();
-        // Function exists and was called successfully
-        expect(true).toBe(true);
-      } else {
-        expect(true).toBe(true);
-      }
+      await db.closeAll();
+
+      expect(mockUpdateMany).toHaveBeenCalledWith({}, { $set: { status: 'closed' } });
     });
   });
 
   describe('reopen', () => {
     it('should call reopen function', async () => {
-      if (db.reopen) {
-        await db.reopen('user1', 'support', 'telegram');
-        // Function exists and was called successfully
-        expect(true).toBe(true);
-      } else {
-        expect(true).toBe(true);
-      }
+      await db.reopen('user1', 'support', 'telegram');
+
+      expect(mockUpdateMany).toHaveBeenCalledWith(
+        { messenger: 'telegram', $or: [{ userid: 'user1' }, { ticketId: 'user1' }], category: 'support' },
+        { $set: { status: 'open', last_activity_at: expect.any(Date) } },
+      );
     });
   });
 
   describe('add', () => {
     it('should call add function when status is open', async () => {
-      if (db.add) {
-        const result = await db.add('user1', 'open', 'support', 'telegram');
-        // Function exists and was called successfully
-        expect(true).toBe(true);
-      } else {
-        expect(true).toBe(true);
-      }
+      mockFindOne.mockReturnValue(query({ ticketId: 500 }));
+
+      await db.add('user1', 'open', 'support', 'telegram');
+
+      expect(mockFindOneAndReplace).toHaveBeenCalledWith(
+        { messenger: 'telegram', userid: 'user1' },
+        expect.objectContaining({ userid: 'user1', status: 'open', category: 'support', ticketId: expect.any(Number) }),
+        { upsert: true },
+      );
     });
 
     it('should call add function when status is closed', async () => {
-      if (db.add) {
-        await db.add('user1', 'closed', 'support', 'telegram');
-        // Function exists and was called successfully
-        expect(true).toBe(true);
-      } else {
-        expect(true).toBe(true);
-      }
+      await db.add('user1', 'closed', 'support', 'telegram');
+
+      expect(mockUpdateMany).toHaveBeenCalledWith(
+        { messenger: 'telegram', $or: [{ userid: 'user1' }, { ticketId: 'user1' }], category: 'support' },
+        { $set: { status: 'closed' } },
+      );
+      expect(mockFindOneAndReplace).not.toHaveBeenCalled();
     });
   });
 
