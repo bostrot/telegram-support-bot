@@ -269,20 +269,23 @@ export async function getAgentStats(startDate?: Date, endDate?: Date): Promise<A
 }
 
 /**
- * Generates a daily summary message for the staff chat.
+ * Generates a daily summary message for the staff chat. Its ticket count covers
+ * the last 24 hours: counted from midnight, a summary posted in the morning
+ * would leave out the previous working day.
  */
 export async function generateDailySummary(): Promise<string> {
     const now = new Date();
+    const dayAgo = new Date(now.getTime() - 86400000);
     const weekAgo = new Date(now.getTime() - 7 * 86400000);
 
-    const todayCount = await getTicketCount(new Date(now.toDateString()), now);
+    const dayCount = await getTicketCount(dayAgo, now);
     const weekCount = await getTicketCount(weekAgo, now);
     const avgResponseTime = await getAverageResponseTime(weekAgo, now);
     const avgResolutionTime = await getAverageResolutionTime(weekAgo, now);
     const avgCSAT = await getAverageCSAT(weekAgo, now);
 
     let summary = `📊 *Daily Support Summary*\n\n`;
-    summary += `📋 Tickets today: ${todayCount}\n`;
+    summary += `📋 Tickets in the last 24 hours: ${dayCount}\n`;
     summary += `📈 Tickets this week: ${weekCount}\n`;
 
     if (avgResponseTime !== null) {

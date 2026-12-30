@@ -99,7 +99,7 @@ describe('daily_summary_skip_empty', () => {
   it('posts the summary on a quiet day by default (old behaviour)', async () => {
     await sendDailySummary();
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
-    expect(mockSendMessage.mock.calls[0][2]).toContain('Tickets today: 0');
+    expect(mockSendMessage.mock.calls[0][2]).toContain('Tickets in the last 24 hours: 0');
   });
 
   it('posts nothing when on and no user wrote in the last 24 hours', async () => {
@@ -205,5 +205,36 @@ describe('average resolution in /stats and the daily summary', () => {
   it('/stats shows it', async () => {
     await showStatsCommand({} as any);
     expect(mockReply.mock.calls[0][1]).toContain('Avg resolution: 1h 0m');
+  });
+});
+
+// The summary is posted in the morning, so "since midnight" left out the whole
+// previous working day.
+describe('period of the ticket count', () => {
+  const eventAt = (ticketId: number, day: number, hour: number) =>
+    ({ ticketId, timestamp: new Date(2026, 11, day, hour) });
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date(2026, 11, 10, 9, 0));
+    // Written before the last summary, yesterday afternoon and this morning.
+    const created = [eventAt(1, 9, 8), eventAt(2, 9, 15), eventAt(3, 10, 7)];
+    (db.getAnalyticsEvents as jest.Mock).mockImplementation(async (type: string, start: Date, end: Date) =>
+      type === 'ticket_created' ? created.filter((e) => e.timestamp >= start && e.timestamp <= end) : []);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('the daily summary covers the last 24 hours, not only the time since midnight', async () => {
+    const summary = await generateDailySummary();
+    expect(summary).toContain('Tickets in the last 24 hours: 2\n');
+    expect(summary).toContain('Tickets this week: 3\n');
+  });
+
+  it('/stats keeps counting today since midnight', async () => {
+    await showStatsCommand({} as any);
+    expect(mockReply.mock.calls[0][1]).toContain('Tickets today: 1\n');
   });
 });
