@@ -256,7 +256,8 @@ describe('Commands Module', () => {
 
       await commands.reopenCommand(ctx);
 
-      expect(db.reopen).toHaveBeenCalledWith('user123', '', ctx.messenger);
+      // The ticket's messenger, not the one staff write from: db.reopen only finds tickets of the given one
+      expect(db.reopen).toHaveBeenCalledWith('user123', '', Messenger.SIGNAL);
       expect(mockSendMessage).toHaveBeenCalledWith(ctx.chat.id, ctx.messenger, expect.stringContaining('#T001001'));
     });
   });

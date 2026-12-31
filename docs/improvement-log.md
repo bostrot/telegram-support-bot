@@ -44,6 +44,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-23: #243, #244 and #245 merged without review comments; fifteen of fifteen merged, none closed unmerged. #247 (resolution time) and #249 (per-entry auto-reply matching) open with green CI, no review yet. Today's change stays out of their source files (`src/analytics.ts`, `src/users.ts`, `src/interfaces.ts`).
 - 2026-12-25: No new PR: #247, #249 and #250 are open (limit of three), all with green CI, up to date with `master` and without review comments. Re-checking them showed that staff `/close` never recorded `ticket_closed`, which #247 relies on; fixed in #247. When a change relies on an event, check every place that should record it.
 - 2026-12-28: #247, #249 and #250 merged without review comments; eighteen of eighteen merged, none closed unmerged, no open PRs or issues. v7.0.0 already reports undelivered replies and files to staff, so both ideas were removed from the backlog.
+- 2026-12-31: No new PR: #270, #272 and #274 are open (limit of three), without review comments. #270 was green and shown as mergeable, but failed a test once rebased on `master`: an assertion added in #273 expected the old `/reopen` behaviour. Green CI on a branch that is behind `master` proves little; rebase and run the tests again.
 
 ## Ideas backlog
 
