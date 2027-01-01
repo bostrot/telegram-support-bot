@@ -21,6 +21,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-22 · Feature · Keyword auto-reply entries can set their own `whole_word` / `ignore_case` (true/false), so short keywords like `pay` match whole words only while stems like `refund` still match "refunds"; entries without them follow the global settings as before · https://github.com/bostrot/telegram-support-bot/pull/249
 - 2026-12-23 · Resilience · Telegram messages whose formatting can't be parsed (e.g. a user writing `<timeout>` or `load < 10`) are sent again as plain text instead of being lost in either direction · https://github.com/bostrot/telegram-support-bot/pull/250
 - 2026-12-29 · End-user experience · Optional `web_chat.business_hours.forward_messages` passes texts sent outside business hours on to staff instead of dropping them; the notice users get now shows the real hours instead of `{start}` and `{end}`, and `offline_message` is no longer ignored · https://github.com/bostrot/telegram-support-bot/pull/272
+- 2026-12-30 · Staff experience · The daily summary counts tickets of the last 24 hours instead of since midnight, so a morning summary no longer leaves out the previous working day; `/stats` still shows today · https://github.com/bostrot/telegram-support-bot/pull/274
 
 ## Lessons from reviews
 
@@ -44,6 +45,7 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - 2026-12-23: #243, #244 and #245 merged without review comments; fifteen of fifteen merged, none closed unmerged. #247 (resolution time) and #249 (per-entry auto-reply matching) open with green CI, no review yet. Today's change stays out of their source files (`src/analytics.ts`, `src/users.ts`, `src/interfaces.ts`).
 - 2026-12-25: No new PR: #247, #249 and #250 are open (limit of three), all with green CI, up to date with `master` and without review comments. Re-checking them showed that staff `/close` never recorded `ticket_closed`, which #247 relies on; fixed in #247. When a change relies on an event, check every place that should record it.
 - 2026-12-29: #247, #249 and #250 merged without review comments; eighteen of eighteen merged, none closed unmerged. #270 (commands on file tickets) open with green CI, no review yet; today's change stays out of `src/commands.ts` and `src/handlers.ts`.
+- 2026-12-30: #247, #249 and #250 merged without review comments; eighteen of eighteen merged, none closed unmerged. #270 (commands on file tickets) and #272 (business hours) open, no review yet; today's change stays out of their source files.
 
 ## Ideas backlog
 
@@ -59,7 +61,6 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Same check for category groups** (operator): look up each `categories[].group_id` at startup too, one log line per unreachable group (by category name, not id).
 - **Staff chat check for Signal/Slack/Discord** (addon parity): e.g. Slack `conversations.info` / Discord channel fetch when `staffchat_type` is not Telegram.
 - **Per-agent response time in `getAgentStats`** (staff): still a TODO; `firstResponseMinutes` could return the replying agent so per-agent averages become possible.
-- **"Tickets today" means since midnight** (staff): at the default 09:00 the summary's "Tickets today" only covers the night (00:00–09:00). "Last 24 hours" would be more useful for a morning summary. Where: `generateDailySummary` in `src/analytics.ts`. Open question: rename the line or keep the label and change the window.
 - **Web port default mismatch** (operator): `web_server_port` defaults to 3000 in `src/cache.ts` but the sample config and the Docker port mapping use 8080, so a config without the key listens on a port the compose file does not publish. Either default to 8080 or document it. Where: `src/cache.ts`, `docker-compose.yml`.
 - **`llm_memory_depth: 0` is ignored in `db.getConversationHistory`** (end user): `src/db.ts` uses `llm_memory_depth || 10`, so 0 becomes 10 there; harmless today because `src/addons/llm.ts` checks `> 0` first, but fragile.
 - **"Messages received" next to the ticket count** (staff): Help Scout recommends comparing messages received with conversations; a high ratio hints at tickets that take many rounds (https://www.helpscout.com/blog/help-desk-metrics/). Now that `getTicketCount` counts tickets, the raw `ticket_created` count could be shown as a separate line in `/stats`. Where: `src/analytics.ts`.
@@ -72,3 +73,4 @@ One line per daily improvement run: `- <date> · <area> · <change> · <PR>`.
 - **Startup check for `business_hours`** (operator): a missing `start`/`end` or an unknown `timezone` throws on every text a user sends, so nothing is forwarded or answered. Report it at startup like the other settings. Where: `src/configfile.ts`.
 - **Files outside business hours** (end user): files always reach staff, also at night, but the user gets the normal confirmation ("as soon as possible") instead of the business hours notice. Where: `confirmToUser` in `src/files.ts`.
 - **Empty tickets outside business hours** (staff): without `forward_messages`, a text at night still opens a ticket, so `/open` lists a ticket staff never saw a message for. Where: `ticketHandler` in `src/text.ts`.
+- **Tickets waiting for an answer in the daily summary** (staff): the summary shows how many tickets came in, not how many are still open. Zoho Desk users ask for a daily list of open tickets so they are not overlooked (https://help.zoho.com/portal/en/community/topic/open-ticket-reminder). A line with the number of open tickets would be a small first step. Where: `generateDailySummary` in `src/analytics.ts`, `src/db.ts`. Open question: whether tickets staff already answered count as waiting when `auto_close_tickets` is off.
