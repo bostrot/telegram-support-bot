@@ -35,6 +35,25 @@ export function isWithinBusinessHours(): boolean {
     }
 }
 
+/** Whether texts that arrive outside business hours still go to staff (`forward_messages`). */
+export function forwardsOutsideBusinessHours(): boolean {
+    return cache.config.web_chat?.business_hours?.forward_messages === true;
+}
+
+/**
+ * The text users get outside business hours: `offline_message` or, when that is empty,
+ * `language.businessHoursClosed`. `{start}` and `{end}` stand for the configured hours.
+ */
+export function offlineNotice(): string {
+    const bh = cache.config.web_chat?.business_hours;
+    const text = bh?.offline_message ||
+        cache.config.language.businessHoursClosed ||
+        'Our support team is currently offline. We will respond during business hours.';
+    return text
+        .replace(/\{start\}/g, () => String(bh?.start ?? ''))
+        .replace(/\{end\}/g, () => String(bh?.end ?? ''));
+}
+
 /**
  * Checks for auto-escalation rules and applies them.
  */

@@ -84,7 +84,10 @@ export interface BusinessHoursConfig {
   start: string;
   end: string;
   timezone: string;
+  /** Replaces language.businessHoursClosed when set. */
   offline_message?: string;
+  /** Texts outside the hours still go to staff; otherwise they are only answered with the notice. */
+  forward_messages?: boolean;
 }
 
 export interface WebChatConfig {
