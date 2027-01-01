@@ -268,6 +268,15 @@ web_chat:
     email: true
     subject: false
     order_number: false
+  # Support hours, for every messenger and not only the web chat. Outside of them users get
+  # language.businessHoursClosed, where {start} and {end} stand for the hours below.
+  # business_hours:
+  #   enabled: true
+  #   start: "09:00"
+  #   end: "17:00"
+  #   timezone: "Europe/Berlin"
+  #   offline_message: "" # Replaces language.businessHoursClosed when set
+  #   forward_messages: false # true = texts sent outside the hours still reach staff (false: they are NOT passed on)
 
 # --- Workflows & Automation ---
 canned_responses: [] # Pre-written response templates for staff

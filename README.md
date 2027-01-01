@@ -44,7 +44,7 @@ If Telegram can't parse the formatting of a text message (for example because a 
 - [x] Optional checked reference codes (`ticket_ref_codes`, e.g. `TR-016J-D`) a user can quote when switching channels; staff look them up with `/ref <code>`, typos are rejected. The code is informational only and never links users or grants access
 - [x] `/broadcast` to all users (`allow_broadcast`), replies mirrored to the parent category group (`forward_replies_to_parent`)
 - [x] Custom user commands (`user_commands`) and reply-keyboard buttons on `/start` (`start_keyboard`)
-- [x] Escalation rules for unanswered tickets, auto-close of stale tickets, business hours with offline message
+- [x] Escalation rules for unanswered tickets, auto-close of stale tickets, business hours with offline message (`web_chat.business_hours`, for every messenger). By default, texts sent outside the hours are only answered with that message; with `forward_messages: true` staff get them too
 
 **Analytics & integrations (v5)**
 - [x] `/stats`, daily summary of the last 24 hours and the week posted to the staff chat (`daily_summary_time`, default `'09:00'`; `off` turns it off; `daily_summary_skip_empty: true` skips quiet days), CSAT rating survey on close
@@ -230,6 +230,9 @@ Contributions, issues and feature requests are welcome!<br />Feel free to check 
 ## Show your support
 
 Give a ⭐️ if this project helped you!
+
+## Chat
+Questions or ideas? Join the Matrix room for all bostrot projects: [#bostrot:matrix.aachen.dev](https://matrix.to/#/#bostrot:matrix.aachen.dev). Please report bugs as issues.
 
 ## 📝 License
 
