@@ -31,6 +31,18 @@ const extractTicketId = (replyText: string): string | undefined => {
 };
 
 /**
+ * The text of the message a command replies to; photos and files have it as caption. Without
+ * one, tells the sender how to use the command and returns null.
+ */
+const repliedText = (ctx: Context, command: string): string | null => {
+  const replied = ctx.message.reply_to_message;
+  const text = replied?.text || replied?.caption;
+  if (text) return text;
+  middleware.reply(ctx, `Reply to a ticket message with /${command}.`, {});
+  return null;
+};
+
+/**
  * Attempts to find a ticket from a replied message using multiple fallback strategies:
  * 1. Regex extraction of #T ID from text
  * 2. Extract supportee's Telegram ID from forwarded message → DB lookup by user
@@ -184,10 +196,10 @@ const closeCommand = async (ctx: Context): Promise<void> => {
   }
   const { language } = cache.config;
 
+  const replyText = repliedText(ctx, 'close');
+  if (!replyText) return;
   // Only process if the reply is to a bot message
   if (!ctx.message.reply_to_message.from.is_bot) return;
-  const replyText = ctx.message.reply_to_message.text || ctx.message.reply_to_message.caption;
-  if (!replyText) return;
 
   const resolved = await resolveTicketFromReply(ctx, replyText);
   if (!resolved) {
@@ -256,7 +268,7 @@ const userCloseCommand = async (ctx: Context): Promise<void> => {
  */
 const banCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
-  const replyText = ctx.message.reply_to_message.text;
+  const replyText = repliedText(ctx, 'ban');
   if (!replyText) return;
 
   const resolved = await resolveTicketFromReply(ctx, replyText);
@@ -281,7 +293,7 @@ const banCommand = async (ctx: Context): Promise<void> => {
  */
 const reopenCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
-  const replyText = ctx.message.reply_to_message.text;
+  const replyText = repliedText(ctx, 'reopen');
   if (!replyText) return;
 
   const resolved = await resolveTicketFromReply(ctx, replyText);
@@ -291,7 +303,8 @@ const reopenCommand = async (ctx: Context): Promise<void> => {
   }
   const { ticket, ticketIdStr } = resolved;
 
-  await db.reopen(ticket.userid, ownCategory(ctx, ticket), ctx.messenger);
+  // The user may write from another messenger than staff
+  await db.reopen(ticket.userid, ownCategory(ctx, ticket), ticket.messenger);
   await middleware.sendMessage(
     ctx.chat.id,
     ctx.messenger,
@@ -306,7 +319,7 @@ const reopenCommand = async (ctx: Context): Promise<void> => {
  */
 const unbanCommand = async (ctx: Context): Promise<void> => {
   if (!ctx.session.admin) return;
-  const replyText = ctx.message.reply_to_message.text;
+  const replyText = repliedText(ctx, 'unban');
   if (!replyText) return;
 
   const resolved = await resolveTicketFromReply(ctx, replyText);
